@@ -9,6 +9,7 @@ import { CalculadoraEvento } from '@/components/evento/calculadora-evento'
 import { QueOfrecemos } from '@/components/evento/que-ofrecemos'
 import { IncluyeEvento } from '@/components/evento/incluye-evento'
 import { PaquetesEvento } from '@/components/evento/paquetes-evento'
+import { BarrasEvento } from '@/components/evento/barras-evento'
 import { OtrasOcasiones } from '@/components/evento/otras-ocasiones'
 import { BarraMovilEvento } from '@/components/evento/barra-movil-evento'
 import { GaleriaMosaico } from '@/components/internas/galeria-mosaico'
@@ -20,6 +21,7 @@ import { EVENTOS } from '@/data/eventos'
 import { Meta } from '@/components/seo/meta'
 import { useDevFlag } from '@/dev/use-dev-flag'
 import { t } from '@/lib/i18n'
+import { atributosFoto } from '@/data/fotos-seo'
 
 // Landings de eventos v2 (PLAN-EVENTOS.md) — UNA plantilla data-driven
 // para las 3 landings con destino propio (party-boat, bodas, empresas),
@@ -121,7 +123,13 @@ export function EventoPage() {
     // ahí donde el widget de la columna derecha se vuelve sticky y releva a la
     // barra.
     <div className="pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0">
-      <Meta titulo={evento.titulo} descripcion={evento.sub} ruta={`/events/${slug}`} />
+      <Meta
+        titulo={evento.titulo}
+        descripcion={evento.sub}
+        ruta={`/events/${slug}`}
+        imagen={`/fotos/${evento.foto}.webp`}
+        imagenAlt={evento.fotoAlt}
+      />
 
       {/* HeroInterna compartido con la home y la ficha de tour — mismo
           box redondeado, mismo video de marca, Header DENTRO del box
@@ -177,6 +185,11 @@ export function EventoPage() {
                 // la misma GaleriaMosaico, que ya aceptaba `video` — lo único
                 // que faltaba era el dato (`videoGaleria` en data/eventos.ts).
                 video={evento.videoGaleria}
+                videoCartel={evento.videoGaleriaCartel ?? null}
+                // [2026-11-17, MARKETING WEB / Sr. Fernando] El 2º vídeo (botes
+                // privados) al lado del de la ocasión, en bodas y party boat.
+                video2={evento.videoGaleria2 ?? null}
+                videoCartel2={evento.videoGaleriaCartel2 ?? null}
                 // [v2 2026-07-27, plan 01 §10] El slider de comida en la
                 // primera celda va también aquí: el cliente dijo «en TODOS los
                 // servicios» (reunión 07-24, 19:27), y las 3 landings de evento
@@ -189,6 +202,8 @@ export function EventoPage() {
                 // [2026-08-21] El clip del propio evento, como una celda más de
                 // la rejilla. Ver `videoProducto` en data/eventos.ts.
                 videoProducto={evento.videoProducto}
+                // [2026-11-19, Sr. Fernando] Reels arriba, fotos compactas debajo.
+                reels={evento.reels ?? null}
               />
 
               {/* [v2 2026-07-28, pedido de Samuel: «al estar el video vertical
@@ -204,6 +219,7 @@ export function EventoPage() {
               {evento.videoGaleria !== null ? (
                 <VideoAcompanante
                   src={evento.videoGaleria}
+                  cartel={evento.videoGaleriaCartel}
                   poster={`/fotos/${evento.foto}.webp`}
                   etiqueta={evento.nombre}
                 />
@@ -253,7 +269,7 @@ export function EventoPage() {
                   <div className="grid gap-4 lg:grid-cols-[1.1fr_1fr] lg:items-center lg:gap-6">
                     <img
                       src={`/fotos/${evento.barcoInsignia.foto}.webp`}
-                      alt={evento.barcoInsignia.fotoAlt}
+                      {...atributosFoto(evento.barcoInsignia.foto, evento.barcoInsignia.fotoAlt)}
                       loading="lazy"
                       className="h-56 w-full rounded-card object-cover lg:h-72"
                     />
@@ -280,7 +296,12 @@ export function EventoPage() {
 
               {/* Paquetes, sitio 1 de 2: pegados al barco insignia (MICE). */}
               {evento.barcoInsignia ? (
-                <PaquetesEvento evento={evento} elegido={paquete} onElegir={elegirPaquete} />
+                <>
+                  {/* [2026-11-19, Sr. Fernando: «Open Bar: quiero que aparezca en
+                      primer lugar… Comida: debajo de los Open Bars»] */}
+                  <BarrasEvento evento={evento} />
+                  <PaquetesEvento evento={evento} elegido={paquete} onElegir={elegirPaquete} />
+                </>
               ) : null}
 
               <QueOfrecemos evento={evento} />
@@ -293,7 +314,11 @@ export function EventoPage() {
                   evento tiene `paquetes` en data; la condición de aquí es la
                   del SITIO, no la de si hay paquetes. */}
               {evento.barcoInsignia ? null : (
-                <PaquetesEvento evento={evento} elegido={paquete} onElegir={elegirPaquete} />
+                <>
+                  {/* [2026-11-19, Sr. Fernando] Barras primero, comida después. */}
+                  <BarrasEvento evento={evento} />
+                  <PaquetesEvento evento={evento} elegido={paquete} onElegir={elegirPaquete} />
+                </>
               )}
 
               {/* FAQ — solo si hay preguntas. La web del cliente de

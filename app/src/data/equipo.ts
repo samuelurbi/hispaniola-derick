@@ -144,7 +144,10 @@ const RETRATOS_POR_DEPARTAMENTO: Record<DepartamentoId, number> = {
   // borraron. Ninguno de los dos estaba ya en el muro (comparados contra los
   // 8 retratos publicados).
   cocina: 10,
-  oficina: 8,
+  // [2026-10-10, mismo encargo: «Office Operations · Agregar foto: IMG_9048»]
+  // 8 → 9. Persona nueva, comprobado contra las ocho publicadas. Con ella el
+  // muro llega a los 9 de la plantilla que dio Fernando para la oficina.
+  oficina: 9,
   // [2026-09-01, 3ª entrega] El grupo nuevo. Es la PRIMERA entrega de retratos
   // en la que el nº de archivos coincide con el de personas: las dos fotos son
   // dos personas distintas, comprobado abriéndolas. En las dos anteriores no
@@ -152,7 +155,17 @@ const RETRATOS_POR_DEPARTAMENTO: Record<DepartamentoId, number> = {
   // y solo entraba una toma—, que es el bug que se arregló en el commit 308114d.
   // La tercera foto de la entrega (la del CEO) NO está aquí: es el retrato de
   // Fernando y vive en `equipo-fernando`. Ver la nota de `DepartamentoId`.
-  ventas: 2,
+  // [2026-10-10, encargo del cliente: «Agregar a pestaña de Crew en About us
+  // estas imagenes · Sales and marketing · Agregar foto: IMG_9055»] 2 → 3.
+  // Persona nueva, comprobado contra las dos ya publicadas. Mismo 3:4 que el
+  // resto del muro: se escala y se centra, sin recorte visible.
+  // [2026-10-30, Marketing de Hispaniola: «puede eliminar a los dos hombres de
+  // esta foto, quitarlos de la web que ya no trabajan con nosotros»] 3 → 1.
+  // Salen los dos hombres (los antiguos ventas-1 y ventas-3, IMG_9005 e
+  // IMG_9055) y se queda ella (IMG_1000), que pasa de ventas-2 a ventas-1
+  // porque el nombre del archivo sale del índice. Las dos fotos se borraron:
+  // no las usaba nadie más.
+  ventas: 1,
   fundacion: 2,
 }
 
@@ -191,7 +204,10 @@ const PLANTILLA_POR_DEPARTAMENTO: Partial<Record<DepartamentoId, number>> = {
   guias: 8,
   marinos: 30,
   oficina: 9,
-  ventas: 4,
+  // ⚠️ [2026-10-30] 4 → 2: los 4 de Fernando menos los dos que Marketing dice
+  // que ya no trabajan allí. Es una RESTA nuestra, no un número que nos hayan
+  // dado: pendiente de que Marketing lo confirme.
+  ventas: 2,
   fundacion: 5,
 }
 

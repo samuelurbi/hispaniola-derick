@@ -29,6 +29,8 @@ export function Hero() {
   // `autoPlay` el navegador se traía los 3,9 MB compitiendo con el primer
   // pintado, que es lo que puntúan las pruebas de velocidad. Hasta entonces se
   // ve el `poster`, que pesa 48 KB. Ver lib/use-video-diferido.ts.
+  // [2026-12-01] En móvil (<768 px) o con «ahorro de datos», el poster se
+  // queda hasta la primera interacción: 2,5 MB menos para quien solo mira.
   useVideoDiferido(videoRef, '/video/hero.mp4', 'tras-carga')
   // [dev-mode] ?dev-hero=poster congela el video en el poster — es el frame
   // que viaja a Figma (a Figma no va video, va el poster). Ver dev-registry.ts
@@ -337,7 +339,11 @@ export function Hero() {
                       mecánica (ventana de recorte asimétrica, olas con mask,
                       reduced-motion) vive en componentes.css. */}
                   <Boton
-                    href="#tours"
+                    // [2026-10-05, Derick: «es el de See availability»] Abre
+                    // la página combinada. Antes bajaba al escaparate de
+                    // cuatro tarjetas de esta misma home; ahora lleva al
+                    // catálogo entero, tours y eventos juntos.
+                    to="/tours-and-events"
                     tamaño="lg"
                     className={`cta-mar relative ${forzarCatamaran ? 'cta-mar--forzado' : ''}`} // [dev-mode]
                   >
@@ -385,7 +391,7 @@ export function Hero() {
                       real (4.9, con relleno fraccionario en la 5ª estrella)
                       es la de reseñas. */}
                   <div className="mt-2 flex flex-wrap items-start justify-center gap-x-8 gap-y-4">
-                    <InsigniaConfianza calificacion={4.9} titulo="4.9" subtitulo={t('1,782 reviews')} />
+                    <InsigniaConfianza calificacion={4.9} titulo="4.9" subtitulo={t('5,720 reviews')} />
                     <InsigniaConfianza calificacion={5} titulo={t('#1 on TripAdvisor')} subtitulo={t('7 years running')} />
                     <InsigniaConfianza calificacion={5} titulo={t('Viator Awards')} subtitulo="2022 · 2023 · 2024" />
                   </div>
@@ -440,7 +446,9 @@ export function Hero() {
           ctaHeroFuera ? 'translate-y-0 opacity-100' : 'invisible translate-y-full opacity-0'
         }`}
       >
-        <Boton href="#tours" className="w-full">
+        {/* El mismo destino que el CTA grande del hero, que es al que
+            sustituye cuando se sale de pantalla. */}
+        <Boton to="/tours-and-events" className="w-full">
           {t('See availability')}
         </Boton>
       </div>

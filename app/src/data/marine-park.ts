@@ -49,6 +49,10 @@ export type BloqueMarinePark = {
    *  El texto va tal cual lo escribe el cliente, con sus paréntesis, que es
    *  literalmente lo que pidió. */
   lanzamiento?: string
+  /** [2026-10-07] Enlace a la página propia del tema, cuando la tiene. Hoy
+   *  solo el museo (/underwater-museum, la versión comercial que pidió
+   *  Raymond): aquí se queda el resumen y allí se vende. */
+  enlace?: { texto: string; to: string }
   foto: string
   fotoAlt: string
 }
@@ -77,7 +81,8 @@ export const MARINE_PARK = traducible({
         'More than 70 reef restoration structures',
         'Coral gardening & marine habitat creation',
       ],
-      lanzamiento: 'Launching November 1st, 2026',
+      lanzamiento: 'Launching November 15th, 2026',
+      enlace: { texto: 'Explore the Underwater Museum', to: '/underwater-museum' },
       foto: 'marine-park-museo',
       fotoAlt: 'A diver next to one of the sculptures of the underwater museum',
     },
@@ -89,8 +94,8 @@ export const MARINE_PARK = traducible({
         "Your visit doesn't just create memories. It helps create a healthier ocean.",
       ],
       // «TAMBIEN PARA» — la pulsera da acceso al museo, así que si el museo
-      // abre el 1 de noviembre, la pulsera tampoco se vende antes.
-      lanzamiento: 'Launching November 1st, 2026',
+      // abre el 15 de noviembre, la pulsera tampoco se vende antes.
+      lanzamiento: 'Launching November 15th, 2026',
       foto: 'marine-park-pulsera',
       fotoAlt: 'Guests tying coral fragments to a nursery structure on deck',
     },
@@ -125,6 +130,26 @@ export const MARINE_PARK = traducible({
       checks: ['Fish nursery habitats', 'Increased biodiversity', 'Healthier coral ecosystems'],
       foto: 'marine-park-arrecife',
       fotoAlt: 'Artificial reef blocks on the seabed, surrounded by fish',
+    },
+    // [2026-11-19, Sr. Fernando, Gerencia: «añadir otro punto en marine park: 05
+    // Marine Monitoring & Patrols…»] Texto y ✓ literales suyos.
+    // ⚠️ FOTO PROVISIONAL: él pidió al equipo una foto con el medidor de
+    // velocidad en la yola. Mientras llega, la del área protegida (tortuga con
+    // snorkelistas), que en esta página no salía. Al llegar, cambiar `foto`.
+    {
+      numero: '05',
+      titulo: 'Marine Monitoring & Patrols',
+      claim: "Protecting Bávaro’s Reef and Our Beloved Sea Turtles",
+      parrafos: [
+        "Years of conservation work helped lay the groundwork for the Bávaro Reef Lagoon’s designation as a protected area. Following that milestone and agreements signed with the Dominican Republic’s Ministry of Environment and Natural Resources, two park rangers joined a joint program run by the Ministry and the Bávaro Reefs Foundation. They patrol the lagoon daily to protect its habitats and marine wildlife, with special attention to our beloved sea turtles.",
+      ],
+      checks: [
+        'Daily patrols across the protected lagoon',
+        'Protection of marine habitats and biodiversity',
+        'Special attention to sea turtles',
+      ],
+      foto: 'fundacion-area-protegida',
+      fotoAlt: 'A sea turtle swimming next to snorkelers in the protected lagoon',
     },
   ] satisfies BloqueMarinePark[],
 })

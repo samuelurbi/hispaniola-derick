@@ -71,6 +71,10 @@ export function HeroInterna({
   // ahi donde se elige. Los CTA que apuntan al widget de reserva de su propia
   // pagina (la ficha, el evento) NO cambian: mandarlos a una lista desde una
   // pagina donde ya se puede reservar seria un paso atras.
+  // [2026-10-02, Samuel: «el botón Book Now debe dirigir a /tours/»] Y ahí se
+  // queda: el 05/10 llegó a apuntar a /tours-and-events por un malentendido
+  // mío —el botón que abre esa página es «See availability», no este— y se
+  // devolvió el mismo día.
   ctaHref = '/tours',
   imagen,
   pie,
@@ -135,6 +139,9 @@ export function HeroInterna({
             <img
               src={imagen.src}
               alt={imagen.alt}
+              // [2026-10-17, QA de /food-and-bar] Es el LCP de la página: que el
+              // navegador la pida antes que el resto.
+              fetchPriority="high"
               className="absolute inset-0 size-full rounded-hero object-cover"
             />
           ) : (

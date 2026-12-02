@@ -7,6 +7,7 @@ import { TituloSeccion } from '@/components/tour/titulo-seccion'
 import { aforoDe, precioDeTramo, precioDesde, tramoDe } from '@/lib/tarifas'
 import { Visor360 } from '@/components/flota/visor-360'
 import { t, tp } from '@/lib/i18n'
+import { atributosFoto } from '@/data/fotos-seo'
 
 // EL TARIFARIO POR BARCO — «Price list by boat».
 //
@@ -104,7 +105,7 @@ export function TablaPreciosCharter({
       </div>
 
       <p className="mt-4 text-xs text-navy-soft">
-        {t('* Premium lobster is an optional add-on at checkout (US$ 30 per person). * Prices may vary with season and availability. Confirm with the team when you book.')}
+        {t('* Premium lobster is an optional add-on at checkout (US$ 40 per person). * Prices may vary with season and availability. Confirm with the team when you book.')}
       </p>
     </section>
   )
@@ -143,7 +144,9 @@ function CardBarco({
         {s.foto ? (
           <img
             src={`/fotos/${s.foto}.webp`}
-            alt={`${s.nombre} navegando`}
+            // [2026-11-27, Guía SEO de fotografías] El alt salía en español fijo
+            // («navegando») en la web en inglés; ahora sale del registro.
+            {...atributosFoto(s.foto, s.nombre)}
             loading="lazy"
             className="h-48 w-full rounded-card object-cover sm:h-56"
           />

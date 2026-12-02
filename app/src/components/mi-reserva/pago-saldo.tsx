@@ -43,19 +43,35 @@ export function PagoSaldo({
   codigo,
   token,
   saldo,
+  abrirAlEntrar = false,
   facturacion,
   onPagado,
 }: {
   codigo: string
   token: string
   saldo: number
+  /** Llega desde el botón «Pay now» del correo (`step=pay`): el formulario
+   *  se abre solo y la pantalla baja hasta él. */
+  abrirAlEntrar?: boolean
   /** Nombre, correo, teléfono y país de la reserva: no se vuelven a pedir,
    *  pero Stripe los exige al confirmar (ver `formulario-stripe.tsx`). */
   facturacion: FacturacionStripe
   /** El saldo ya está cobrado: la pantalla recarga la reserva desde Odoo. */
   onPagado: () => void
 }) {
-  const [abierto, setAbierto] = useState(false)
+  const [abierto, setAbierto] = useState(abrirAlEntrar)
+  // Sin correo del cliente (o con el nuestro): se le pide para el recibo de
+  // Stripe, que es de donde la oficina saca quién pagó.
+  const [correoRecibo, setCorreoRecibo] = useState('')
+  const pideCorreo = !facturacion.email
+  const correoValido = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correoRecibo.trim())
+  const facturacionFinal: FacturacionStripe = pideCorreo
+    ? { ...facturacion, email: correoValido ? correoRecibo.trim() : undefined }
+    : facturacion
+  const caja = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (abrirAlEntrar) caja.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [abrirAlEntrar])
   const [medios, setMedios] = useState<{ tarjeta: boolean; paypal: boolean } | null>(null)
   const [metodo, setMetodo] = useState<'card' | 'paypal'>('card')
   const [yendoAPaypal, setYendoAPaypal] = useState(false)
@@ -175,7 +191,7 @@ export function PagoSaldo({
   }
 
   return (
-    <div className="mt-4 rounded-card border border-linea bg-papel-hueso p-4">
+    <div ref={caja} className="mt-4 rounded-card border border-linea bg-papel-hueso p-4">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm font-semibold text-navy">{t('Pay')}{' '}{formatoDinero(saldo)}</p>
         <span className="flex items-center gap-1.5">
@@ -219,12 +235,25 @@ export function PagoSaldo({
                 <Spinner /> {t('Preparing the payment…')}
               </p>
             ) : null}
+            {pideCorreo ? (
+              <label className="mb-3 block">
+                <span className="text-xs font-semibold text-navy">{t('Your email (for the payment receipt)')}</span>
+                <input
+                  type="email"
+                  autoComplete="email"
+                  value={correoRecibo}
+                  onChange={(e) => setCorreoRecibo(e.target.value)}
+                  placeholder="name@email.com"
+                  className="mt-1 w-full rounded-btn border border-linea bg-papel px-3 py-2 text-sm text-navy focus:border-aqua focus:outline-none focus:ring-2 focus:ring-aqua/20"
+                />
+              </label>
+            ) : null}
             {intento ? (
               <FormularioStripe
                 clave={intento.clave}
                 clientSecret={intento.secreto}
                 importe={saldo}
-                facturacion={facturacion}
+                facturacion={facturacionFinal}
                 obtenerSecreto={async () => ({ client_secret: intento.secreto })}
                 returnUrl={returnUrl}
                 onPagado={pagado}

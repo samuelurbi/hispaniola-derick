@@ -8,11 +8,10 @@ import { PasoMenu } from '@/components/reservar/paso-menu'
 import { PasoRecogida } from '@/components/reservar/paso-recogida'
 import { BannerPremium } from '@/components/reservar/banner-premium'
 import { PasoContacto } from '@/components/reservar/paso-contacto'
-import { idiomaDelNavegador } from '@/lib/idioma'
 import { PasoPago, type DatosPago, type EnlaceStripe } from '@/components/reservar/paso-pago'
 import { ResumenReserva } from '@/components/reservar/resumen-reserva'
 import { BarraMovilReserva } from '@/components/reservar/barra-movil-reserva'
-import { etiquetaOcasion, telefonoDe, PREFIJO_INICIAL, type DatosCelebracion, type DatosContacto, type DatosRecogida, type Paquete } from '@/components/reservar/tipos'
+import { etiquetaOcasion, nombreCompletoValido, partesDelNombre, telefonoDe, PREFIJO_INICIAL, type DatosCelebracion, type DatosContacto, type DatosRecogida, type Paquete } from '@/components/reservar/tipos'
 import { maxPersonasDe } from '@/components/tour/widget-reserva'
 import { formatoDinero, TOURS, type Tour } from '@/data/home'
 import { TOURS_EVENTO, FICHAS_EVENTO } from '@/lib/eventos-reservables'
@@ -20,11 +19,12 @@ import { FICHAS, type FichaTour } from '@/data/tours'
 import { guardarReserva, type Reserva } from '@/lib/reservas'
 import { menuDeLaReserva } from '@/lib/menu-reserva'
 import { useCheckout } from '@/lib/api/use-checkout'
+import { sincronizarCheckout } from '@/lib/api/api'
+import { ACEPTACION_INICIAL, aceptacionParaOdoo, type EstadoAceptacion } from '@/lib/aceptacion-legal'
 import type { ErrorApi } from '@/lib/api/cliente'
 import type { ParcheCheckout } from '@/lib/api/tipos'
 import { t, tp, traducible } from '@/lib/i18n'
 import { escuchaMoneda, instantaneaMoneda } from '@/lib/moneda'
-import { SelectorIdioma } from '@/components/ui/selector-idioma'
 import { SelectorMoneda } from '@/components/ui/selector-moneda'
 import type { MetodoPago } from '@/lib/tarifas'
 
@@ -237,18 +237,19 @@ function FlujoReserva({
   const [recogida, setRecogida] = useState<DatosRecogida>({ hotel: '', notas: '' })
   const [contacto, setContacto] = useState<DatosContacto>({
     nombre: '',
-    apellidos: '',
     email: '',
     // [2026-08-25] El pais del telefono va aparte del numero: lo que se guarda
     // en la reserva es el compuesto (`telefonoDe`), nunca `contacto.telefono`.
     prefijo: PREFIJO_INICIAL,
     telefono: '',
-    // Se propone el idioma del navegador; el cliente lo cambia en el paso de
-    // contacto si prefiere otro. Es lo que decide en que lengua le llegan sus
-    // correos, no el idioma de esta pantalla.
-    idioma: idiomaDelNavegador(),
   })
   const [celebracion, setCelebracion] = useState<DatosCelebracion>({ ocasion: null, nota: '' })
+  // [27/11, Marketing] Casilla «Quiero recibir ofertas y novedades». Empieza
+  // SIEMPRE sin marcar y no se guarda en el navegador: el permiso es de esta
+  // visita. `consentimiento` es el trozo de parche que la lleva a Odoo, y solo
+  // existe cuando está marcada (un `false` no debe parecer una baja).
+  const [aceptaMarketing, setAceptaMarketing] = useState(false)
+  const consentimiento = aceptaMarketing ? { consent: { marketing_optin: true } } : {}
 
   // ── EL PRECIO YA NO SE CALCULA AQUÍ (2026-08-10, conexión con Odoo) ──────
   //
@@ -365,8 +366,16 @@ function FlujoReserva({
 
   function aplicarGrupo(a: number, ni: number, be: number) {
     const n = a + ni
-    setPlatos((prev) => Array.from({ length: n }, (_, i) => prev[i] ?? ''))
-    checkout.sincronizar({ pax: { adults: a, children: ni, infants: be } })
+    // [2026-10-14, la oficina: «hizo una reserva para 9 pax pero la comida la
+    // dejo seleccionar para 10»] La lista se recortaba EN PANTALLA pero al
+    // servidor solo iba el numero de personas: los platos que ya estaban
+    // guardados (10) se quedaban en el pedido. Ahora viajan juntos.
+    const platosNuevos = Array.from({ length: n }, (_, i) => platos[i] ?? '')
+    setPlatos(platosNuevos)
+    checkout.sincronizar({
+      pax: { adults: a, children: ni, infants: be },
+      ...(hayPasoMenu ? { dishes: platosNuevos } : {}),
+    })
     // El desglose entero a la URL: la pantalla lee el total y el pedido lee los
     // tres carriles, y si se separan dejan de contar lo mismo.
     onConfigurar({ personas: n, adultos: a, ninos: ni, bebes: be })
@@ -436,6 +445,28 @@ function FlujoReserva({
   const [estadoPago, setEstadoPago] = useState({ procesando: false, puedePagar: false })
   const pagandoStripe = estadoPago.procesando
   const [errorPago, setErrorPago] = useState<string | null>(null)
+  // [2026-10-30, anexo HAA-LEG-002] Las dos casillas del último paso. Empiezan
+  // SIEMPRE sin marcar —también al volver de PayPal o recargar—: la aceptación
+  // es de esta visita y no se guarda en el navegador.
+  const [aceptacion, setAceptacion] = useState<EstadoAceptacion>(ACEPTACION_INICIAL)
+
+  // La constancia de aceptación va a Odoo ANTES de crear el cobro (apartado D:
+  // «prueba de que aceptó antes de pagar»). Va en un `sync` PROPIO y no dentro
+  // de `datosDelFormulario()` a propósito: `legal_acceptance` es un campo nuevo
+  // y, si el Odoo de producción todavía validara los campos y lo rechazara, ese
+  // rechazo se llevaría por delante el guardado del contacto y la fecha, y
+  // Odoo cobraría con datos viejos. Así, lo peor que pasa es que esta
+  // constancia no se guarde; el pago sigue. Por la misma razón no pasa por
+  // `checkout.sincronizar`, que pintaría su error en la banda de arriba.
+  const enviarAceptacion = async () => {
+    const legal_acceptance = aceptacionParaOdoo(aceptacion)
+    if (!legal_acceptance || !checkout.codigo || !checkout.token) return
+    try {
+      await sincronizarCheckout(checkout.codigo, checkout.token, { legal_acceptance })
+    } catch {
+      // Sin ruido para el visitante: ver arriba. Derick lo ve en PARA-DERICK.md §4.
+    }
+  }
 
   // [2026-08-14] AQUÍ SE COBRA DE VERDAD. Lo que había antes creaba el intento
   // de cobro en Stripe y navegaba a «Gracias» sin confirmarlo nunca: el
@@ -471,6 +502,7 @@ function FlujoReserva({
       // (antes era void y este `await` no esperaba a nada, así que el guardado
       // y el cobro salían a la vez). Odoo cobra con lo que tenga guardado.
       await checkout.sincronizar(datosDelFormulario(), true)
+      await enviarAceptacion()
       const intento = await checkout.pagar({ proveedor: 'paypal' })
       if (!intento.approve_url) throw new Error(t('PayPal did not return an approval link.'))
       // La copia local se guarda ANTES de salir del sitio: al volver, la
@@ -488,7 +520,7 @@ function FlujoReserva({
 
   const enlaceStripe: EnlaceStripe = {
     facturacion: {
-      nombre: `${contacto.nombre.trim()} ${contacto.apellidos.trim()}`.trim(),
+      nombre: contacto.nombre.trim(),
       email: contacto.email.trim() || undefined,
       telefono: telefonoDe(contacto) || undefined,
       pais: contacto.prefijo ? contacto.prefijo.toUpperCase() : undefined,
@@ -496,6 +528,7 @@ function FlujoReserva({
     obtenerSecreto: async () => {
       setErrorPago(null)
       await checkout.sincronizar(datosDelFormulario(), true)
+      await enviarAceptacion()
       const intento = await checkout.pagar({ proveedor: 'stripe' })
       return { client_secret: intento.client_secret, amount: intento.amount }
     },
@@ -527,20 +560,20 @@ function FlujoReserva({
     schedule_index: horarioIdx,
     package: paquete,
     contact: {
-      first_name: contacto.nombre.trim(),
-      last_name: contacto.apellidos.trim(),
+      ...partesDelNombre(contacto.nombre),
       email: contacto.email.trim(),
       phone: telefonoDe(contacto),
-      language: contacto.idioma,
     },
     pickup: { hotel: recogida.hotel.trim(), notes: recogida.notas.trim() },
     dishes: hayPasoMenu ? platos : [],
     addons: addonsIniciales,
+    ...(ficha.transportePrivado ? { private_transport: transportePrivado } : {}),
     // Lo decide el servidor: aqui solo se dice que el cliente lo eligio.
     discounts: pagaEnEfectivo ? ['efectivo'] : [],
     ...(celebracion.ocasion && celebracion.ocasion !== 'ninguna'
       ? { occasion: celebracion.ocasion, occasion_note: celebracion.nota.trim() }
       : {}),
+    ...consentimiento,
   })
 
   // Copia local de la reserva. Ya NO es el almacén —la buena está en Odoo— pero
@@ -587,10 +620,8 @@ function FlujoReserva({
       recogida: { hotel: recogida.hotel.trim(), notas: recogida.notas.trim() },
       contacto: {
         nombre: contacto.nombre.trim(),
-        apellidos: contacto.apellidos.trim(),
         email: contacto.email.trim(),
         telefono: telefonoDe(contacto),
-        idioma: contacto.idioma,
       },
       // Solo viaja si hay algo que celebrar: `ninguna` es una respuesta válida
       // en pantalla, pero guardarla no aporta nada a la tripulación.
@@ -600,8 +631,11 @@ function FlujoReserva({
       // [2026-09-01] `total` ya es el importe DESPUÉS del descuento por pagar en
       // efectivo, si se eligió. Se guarda además el método y lo que rebajó, para
       // que «Gracias» y «Mi reserva» puedan explicar el número en vez de
-      // enseñarlo a secas — y para que el equipo sepa qué esperar el día del
-      // tour: una reserva en efectivo llega SIN depósito cobrado.
+      // enseñarlo a secas.
+      // ⚠️ [2026-10-30, Samuel: seguir el PDF HAA-LEG-002 §6, «para confirmar la reserva se paga un depósito»] Lo que seguía aquí —«una reserva en efectivo llega SIN depósito
+      // cobrado»— no era verdad: el cobro sale por `lanzar` (paso-pago.tsx) con
+      // `deposito`, y Odoo cotiza el mismo depósito con o sin efectivo
+      // (comprobado en /quote: 47,03 en los dos casos; el 5 % cae sobre el saldo).
       metodoPago,
       descuentoEfectivo: checkout.pedido?.quote?.cash_discount ?? 0,
       total,
@@ -644,7 +678,7 @@ function FlujoReserva({
       ? {
           texto: 'Continue',
           habilitado:
-            contacto.nombre.trim() !== '' &&
+            nombreCompletoValido(contacto.nombre) &&
             contacto.email.trim() !== '' &&
             recogida.hotel.trim() !== '',
           accion: () => {
@@ -658,12 +692,11 @@ function FlujoReserva({
             guardaYAvanza('contacto', {
               step: 'contact',
               contact: {
-                first_name: contacto.nombre.trim(),
-                last_name: contacto.apellidos.trim(),
+                ...partesDelNombre(contacto.nombre),
                 email: contacto.email.trim(),
                 phone: telefonoDe(contacto),
-                language: contacto.idioma,
               },
+              ...consentimiento,
             })
           },
         }
@@ -678,10 +711,12 @@ function FlujoReserva({
               guardaYAvanza('menu', { step: 'menu', dishes: hayPasoMenu ? platos : [] }),
           }
         : {
-              texto:
-                metodoPago === 'efectivo'
-                  ? t('Confirm booking')
-                  : `${t('Pay deposit')} · ${formatoDinero(deposito)}`,
+              // [2026-10-30, Samuel: seguir el PDF HAA-LEG-002 §6, «para confirmar la reserva se paga un depósito»]
+              // Con la casilla de efectivo marcada también se cobra el depósito
+              // con tarjeta (lo cobra `lanzar`, que no mira el método), así que
+              // el botón dice lo mismo en los dos caminos. Antes decía «Confirm
+              // booking», como si no se cobrara nada.
+              texto: `${t('Pay deposit')} · ${formatoDinero(deposito)}`,
               // [2026-09-14] Y solo cuando el paso de pago dice que se puede:
               // con Payment Element, «Pay» con la tarjeta a medias solo
               // devuelve un error de Stripe; mejor no dejar pulsar.
@@ -737,6 +772,49 @@ function FlujoReserva({
     checkout.sincronizar({ discounts: activo ? ['efectivo'] : [] })
   }
 
+  // [2026-10-17, Gerencia: «es demasiado confuso… el cliente no completó la
+  // reserva»] El pedido guardado puede traer ya el efectivo de una visita
+  // anterior y la casilla arrancaba en «tarjeta»: el resumen restaba el 5% en
+  // el total Y ADEMAS prometia otro 5% en efectivo (648 arriba, «baja a 487»
+  // abajo). La casilla sigue a lo que dice el servidor.
+  const efectivoEnServidor = !!checkout.pedido?.quote?.discounts?.some(
+    (d) => d.granted && d.id === 'efectivo',
+  )
+  useEffect(() => {
+    if (efectivoEnServidor && !pagaEnEfectivo) setPagaEnEfectivo(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [efectivoEnServidor])
+
+  // [2026-11-19, Sr. Fernando, Gerencia] TRANSPORTE PRIVADO ida y vuelta
+  // (Caribbean Escape y Coral Quest). Una casilla en la recogida; el importe
+  // —según la zona del hotel— y el depósito —que lo lleva entero— los pone
+  // Odoo. Viaja con el hotel para que la cotización use la zona de AHORA.
+  const [transportePrivado, setTransportePrivado] = useState(false)
+  const transporteEnServidor = !!checkout.pedido?.private_transport
+  useEffect(() => {
+    if (transporteEnServidor && !transportePrivado) setTransportePrivado(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transporteEnServidor])
+  const cambiarTransportePrivado = (quiere: boolean) => {
+    setTransportePrivado(quiere)
+    checkout.sincronizar({
+      step: 'pickup',
+      pickup: { hotel: recogida.hotel.trim(), notes: recogida.notas.trim() },
+      private_transport: quiere,
+    })
+  }
+  const cambiarRecogida = (parcial: Partial<DatosRecogida>) => {
+    setRecogida((r) => ({ ...r, ...parcial }))
+    // Con el transporte privado marcado, otro hotel puede ser otra zona y
+    // otro precio: se recotiza al momento, no al pulsar «Continue».
+    if (transportePrivado && parcial.hotel !== undefined) {
+      checkout.sincronizar({
+        step: 'pickup',
+        pickup: { hotel: parcial.hotel.trim(), notes: recogida.notas.trim() },
+      })
+    }
+  }
+
   const cambiarPlato = (persona: number, plato: string) =>
     setPlatos((prev) => prev.map((p, i) => (i === persona ? plato : p)))
 
@@ -788,7 +866,7 @@ function FlujoReserva({
               vivía en el pie —que aquí no se pinta—: de ahí el «el cambio de
               monedas en el checkout no funciona». El resumen sigue diciendo el
               importe exacto en dólares que se va a cobrar. */}
-          <SelectorIdioma />
+          {/* [2026-10-03, Derick: «déjame la web en inglés solamente»] Aquí vivía el selector de idioma. */}
           <SelectorMoneda />
           </div>
         </div>
@@ -829,7 +907,7 @@ function FlujoReserva({
                   <>
                     <p>
                       <span className="font-medium text-navy">
-                        {[contacto.nombre, contacto.apellidos].filter(Boolean).join(' ') || '—'}
+                        {contacto.nombre.trim() || '—'}
                       </span>
                       {contacto.email ? ` · ${contacto.email}` : ''}
                       {contacto.telefono ? ` · ${telefonoDe(contacto)}` : ''}
@@ -870,6 +948,14 @@ function FlujoReserva({
                   }
                   celebracion={celebracion}
                   onCambioCelebracion={(parcial) => setCelebracion((c) => ({ ...c, ...parcial }))}
+                  aceptaMarketing={aceptaMarketing}
+                  // [27/11, Marketing] Al marcarla se guarda ya (si aún no hay
+                  // email, Odoo la aplica cuando llegue: también viaja con
+                  // «Continue» y con el pago). Desmarcar no manda nada.
+                  onCambioMarketing={(acepta) => {
+                    setAceptaMarketing(acepta)
+                    if (acepta) checkout.sincronizar({ step: 'contact', consent: { marketing_optin: true } })
+                  }}
                 />
                 {/* [2026-10-02, Marketing: «reducir la cantidad de pasos»]
                     La recogida ya no es un paso: son dos campos más de esta
@@ -879,13 +965,17 @@ function FlujoReserva({
                 <div className="mt-6 border-t border-linea pt-6">
                   <PasoRecogida
                     datos={recogida}
-                    onCambio={(parcial) => setRecogida((r) => ({ ...r, ...parcial }))}
+                    onCambio={cambiarRecogida}
                     horaSalida={horario?.hora ?? null}
+                    transportePrivado={ficha.transportePrivado}
+                    conTransportePrivado={transportePrivado}
+                    onTransportePrivado={cambiarTransportePrivado}
+                    importeTransportePrivado={checkout.pedido?.quote?.private_transport?.amount ?? null}
                   />
                 </div>
                 <Continuar
                   habilitado={
-                    contacto.nombre.trim() !== '' &&
+                    nombreCompletoValido(contacto.nombre) &&
                     contacto.email.trim() !== '' &&
                     recogida.hotel.trim() !== ''
                   }
@@ -900,15 +990,14 @@ function FlujoReserva({
                     checkout.sincronizar({
                       step: 'contact',
                       contact: {
-                        first_name: contacto.nombre.trim(),
-                        last_name: contacto.apellidos.trim(),
+                        ...partesDelNombre(contacto.nombre),
                         email: contacto.email.trim(),
                         phone: telefonoDe(contacto),
-                        language: contacto.idioma,
                       },
                       ...(celebracion.ocasion && celebracion.ocasion !== 'ninguna'
                         ? { occasion: celebracion.ocasion, occasion_note: celebracion.nota.trim() }
                         : {}),
+                      ...consentimiento,
                     })
                     setPaso(siguienteDe('contacto'))
                   }}
@@ -974,6 +1063,8 @@ function FlujoReserva({
                   error={errorPago}
                   pagaEnEfectivo={pagaEnEfectivo}
                   onEfectivoChange={cambiarEfectivo}
+                  aceptacion={aceptacion}
+                  onAceptacionChange={setAceptacion}
                 />
               </SeccionPaso>
             </div>
@@ -1073,7 +1164,6 @@ function FlujoReserva({
       <BarraMovilReserva
         deposito={deposito}
         total={total}
-        metodoPago={metodoPago}
         texto={ctaPaso.texto}
         habilitado={ctaPaso.habilitado}
         cargando={ctaPaso.cargando}

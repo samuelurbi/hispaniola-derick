@@ -1,36 +1,49 @@
+import { lazy, Suspense } from 'react'
 import { Routes, Route, Navigate, useParams } from 'react-router-dom'
 import { HomePage } from '@/pages/home'
-import { TourPage } from '@/pages/tour'
-import { ToursPage } from '@/pages/tours'
-import { ReservarPage } from '@/pages/reservar'
-import { GraciasPage } from '@/pages/gracias'
-import { CuentaPage } from '@/pages/cuenta'
-import { MiReservaPage } from '@/pages/mi-reserva'
-import { EventoPage } from '@/pages/evento'
-import { EventsPage } from '@/pages/events'
-import { GraciasEventoPage } from '@/pages/gracias-evento'
-import { VentajaCompetitivaPage } from '@/pages/ventaja-competitiva'
-import { FlotaPage } from '@/pages/flota'
-import { TripulacionPage } from '@/pages/tripulacion'
-import { TripulacionBarcoPage } from '@/pages/tripulacion-barco'
-import { InstalacionesPage } from '@/pages/instalaciones'
-import { MarineParkPage } from '@/pages/marine-park'
-import { FundacionPage } from '@/pages/fundacion'
-import { GuiasPage } from '@/pages/guias'
-import { FaqPage } from '@/pages/faq'
-import { BlogPage } from '@/pages/blog'
-import { ArticuloPage } from '@/pages/articulo'
-import { AgentesPage } from '@/pages/agentes'
-import { TrabajaConNosotrosPage } from '@/pages/trabaja-con-nosotros'
-import { PorQueReservarPage } from '@/pages/por-que-reservar'
-import { ContactoPage } from '@/pages/contacto'
-import { LegalPage } from '@/pages/legal'
-import { FundacionesPage } from '@/pages/fundaciones'
 import { ScrollAlNavegar } from '@/lib/scroll-al-navegar'
 import { NavFlotante } from '@/components/home/nav-flotante'
-import { AvisoPartyBoat } from '@/components/ui/aviso-party-boat'
+import { AvisoMuseo } from '@/components/ui/aviso-museo'
 import { Topbar } from '@/components/home/topbar'
 import { DevMode } from '@/dev/dev-mode'
+
+// [2026-12-01, auditoría de rendimiento pedida por Samuel] CADA PÁGINA EN SU
+// PROPIO TROZO DE JS. Hasta hoy las 30 páginas iban en un único bundle de
+// 2 MB (596 KB brotli) que el móvil tenía que bajar y evaluar entero antes de
+// pintar la home, incluidas el funnel de reserva, /my-booking o /fundaciones.
+// Lighthouse móvil: 29-30. La home se queda estática (es la página de entrada
+// y su LCP no puede esperar a un segundo viaje); el resto se pide al entrar.
+// El `.then` adapta los exports con nombre de pages/* al default de lazy().
+const TourPage = lazy(() => import('@/pages/tour').then((m) => ({ default: m.TourPage })))
+const ToursPage = lazy(() => import('@/pages/tours').then((m) => ({ default: m.ToursPage })))
+const ReservarPage = lazy(() => import('@/pages/reservar').then((m) => ({ default: m.ReservarPage })))
+const GraciasPage = lazy(() => import('@/pages/gracias').then((m) => ({ default: m.GraciasPage })))
+const CuentaPage = lazy(() => import('@/pages/cuenta').then((m) => ({ default: m.CuentaPage })))
+const MiReservaPage = lazy(() => import('@/pages/mi-reserva').then((m) => ({ default: m.MiReservaPage })))
+const EventoPage = lazy(() => import('@/pages/evento').then((m) => ({ default: m.EventoPage })))
+const EventsPage = lazy(() => import('@/pages/events').then((m) => ({ default: m.EventsPage })))
+const FiestaOnDeckPage = lazy(() => import('@/pages/fiesta-on-deck').then((m) => ({ default: m.FiestaOnDeckPage })))
+const ToursYEventosPage = lazy(() => import('@/pages/tours-y-eventos').then((m) => ({ default: m.ToursYEventosPage })))
+const GraciasEventoPage = lazy(() => import('@/pages/gracias-evento').then((m) => ({ default: m.GraciasEventoPage })))
+const VentajaCompetitivaPage = lazy(() => import('@/pages/ventaja-competitiva').then((m) => ({ default: m.VentajaCompetitivaPage })))
+const FlotaPage = lazy(() => import('@/pages/flota').then((m) => ({ default: m.FlotaPage })))
+const ComidaYBarPage = lazy(() => import('@/pages/comida-y-bar').then((m) => ({ default: m.ComidaYBarPage })))
+const TripulacionPage = lazy(() => import('@/pages/tripulacion').then((m) => ({ default: m.TripulacionPage })))
+const TripulacionBarcoPage = lazy(() => import('@/pages/tripulacion-barco').then((m) => ({ default: m.TripulacionBarcoPage })))
+const InstalacionesPage = lazy(() => import('@/pages/instalaciones').then((m) => ({ default: m.InstalacionesPage })))
+const MarineParkPage = lazy(() => import('@/pages/marine-park').then((m) => ({ default: m.MarineParkPage })))
+const MuseoSubacuaticoPage = lazy(() => import('@/pages/museo-subacuatico').then((m) => ({ default: m.MuseoSubacuaticoPage })))
+const FundacionPage = lazy(() => import('@/pages/fundacion').then((m) => ({ default: m.FundacionPage })))
+const GuiasPage = lazy(() => import('@/pages/guias').then((m) => ({ default: m.GuiasPage })))
+const FaqPage = lazy(() => import('@/pages/faq').then((m) => ({ default: m.FaqPage })))
+const BlogPage = lazy(() => import('@/pages/blog').then((m) => ({ default: m.BlogPage })))
+const ArticuloPage = lazy(() => import('@/pages/articulo').then((m) => ({ default: m.ArticuloPage })))
+const AgentesPage = lazy(() => import('@/pages/agentes').then((m) => ({ default: m.AgentesPage })))
+const TrabajaConNosotrosPage = lazy(() => import('@/pages/trabaja-con-nosotros').then((m) => ({ default: m.TrabajaConNosotrosPage })))
+const PorQueReservarPage = lazy(() => import('@/pages/por-que-reservar').then((m) => ({ default: m.PorQueReservarPage })))
+const ContactoPage = lazy(() => import('@/pages/contacto').then((m) => ({ default: m.ContactoPage })))
+const LegalPage = lazy(() => import('@/pages/legal').then((m) => ({ default: m.LegalPage })))
+const FundacionesPage = lazy(() => import('@/pages/fundaciones').then((m) => ({ default: m.FundacionesPage })))
 
 // ── UNA FICHA, UN COMPONENTE ─────────────────────────────────────────────
 // [v2 2026-07-28, reportado por Samuel: «Maite en el widget está seleccionado
@@ -118,6 +131,7 @@ const REDIRECCIONES_ES_EN: [string, string][] = [
   ['/tripulacion', '/crew'],
   ['/instalaciones', '/facilities'],
   ['/flota', '/fleet'],
+  ['/comida-y-bar', '/food-and-bar'],
   ['/fundacion', '/foundation'],
   ['/guias', '/guides'],
   ['/agentes-de-viaje', '/travel-agents'],
@@ -172,8 +186,22 @@ function App() {
       {/* [2026-10-02] El puente al party boat, 2ª versión: al rincón y con
           foto. La 1ª iba centrada abajo y tapaba las tarjetas de tours. Fuera
           de <Routes> porque es de todo el sitio; el propio componente decide
-          dónde callarse. */}
-      <AvisoPartyBoat />
+          dónde callarse.
+          [2026-10-22, Marketing en «MARKETING WEB», captura del aviso + «@Derick
+          Desactivar»] Fuera el party boat.
+          [2026-10-22, Samuel: «reutiliza este popup para que ahora mande a la
+          landing de agentes»] El mismo aviso, ahora a hispaniolatravelagents.com.
+          [2026-10-23, Derick: «elimina esto definitivamente»] Borrado del todo,
+          componente incluido (ui/aviso-party-boat.tsx, recuperable del
+          historial de git). A los agentes se llega por el enlace «Travel
+          agents only» de la banda de premios. */}
+      {/* [2026-10-08] El ojo de buey del museo. Va en otra esquina que el
+          aviso del party boat —arriba a la derecha, no abajo— para que los
+          dos puedan convivir sin taparse. */}
+      <AvisoMuseo />
+      {/* [2026-12-01] Mientras llega el trozo de la página: un hueco del alto
+          de la ventana, para que el footer no suba y luego salte (CLS). */}
+      <Suspense fallback={<div className="min-h-svh" aria-busy="true" />}>
       <Routes>
         <Route path="/" element={<HomePage />} />
         {/* [2026-09-08] El catalogo en su propia pagina. Va ANTES de
@@ -190,8 +218,21 @@ function App() {
         <Route path="/account" element={<CuentaPage />} />
         {/* [2026-09-08] Las tres ocasiones juntas, igual que /tours. */}
         <Route path="/events" element={<EventsPage />} />
+        {/* [2026-11-24, Sr. Fernando en Gerencia] Fiesta on Deck: las dos
+            experiencias de la marca nueva, dentro de /events. Rutas ESTÁTICAS
+            (React Router las puntúa por encima de /events/:slug, así que ganan
+            aunque vayan en cualquier orden); su plantilla no es la de evento
+            —ver pages/fiesta-on-deck.tsx—. `key` para que al cambiar de una a
+            otra se reinicie el estado (paquete, invitados, banderas). */}
+        <Route path="/events/fiesta-on-deck-afro" element={<FiestaOnDeckPage key="afro" slug="fiesta-on-deck-afro" />} />
+        <Route path="/events/fiesta-on-deck-latin" element={<FiestaOnDeckPage key="latin" slug="fiesta-on-deck-latin" />} />
         <Route path="/events/:slug" element={<EventoPorSlug />} />
         <Route path="/events/:slug/thank-you" element={<GraciasEventoPage />} />
+        {/* [2026-10-02, pedido de marketing] Tours y eventos en UNA página,
+            los dos a la vista a la vez. En la raíz y no bajo /tours ni
+            /events: no es hija de ninguna. El porqué de la URL, en la
+            cabecera de pages/tours-y-eventos.tsx. */}
+        <Route path="/tours-and-events" element={<ToursYEventosPage />} />
         {/* [v2 2026-07-28] `/sostenibilidad` → `/competitive-advantage`: el
             cliente encuadra esta página como su VENTAJA COMPETITIVA (slides
             57-64) y el slug sigue al encuadre. La vieja es URL indexada y
@@ -214,7 +255,16 @@ function App() {
             Solo en ingles — nace despues de la decision de slugs EN, asi que
             no tiene ruta vieja en español de la que redirigir. */}
         <Route path="/marine-park" element={<MarineParkPage />} />
+        {/* [2026-10-07, Raymond en la reunión del 05-10] El museo subacuático,
+            versión comercial. Raymond dijo «/museo»; Samuel: la URL sigue la
+            nomenclatura en inglés del sitio. Se entra desde el desplegable
+            de Sostenibilidad (NAV_SOSTENIBILIDAD). */}
+        <Route path="/underwater-museum" element={<MuseoSubacuaticoPage />} />
         <Route path="/fleet" element={<FlotaPage />} />
+        {/* [2026-10-17] Food & Bar — pendiente de aprobación de Marketing en QA.
+            [2026-10-22, Samuel] Aquí vive la propuesta 3 de Food & Bar, aprobada
+            como versión definitiva. */}
+        <Route path="/food-and-bar" element={<ComidaYBarPage />} />
         {/* ⚠️ SINGULAR. Es la fundación del cliente. NO confundir con
             `/fundaciones` (plural, abajo), que es la página interna de tokens. */}
         <Route path="/foundation" element={<FundacionPage />} />
@@ -272,6 +322,7 @@ function App() {
             decide que ve el visitante perdido. */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </Suspense>
       {import.meta.env.DEV ? <DevMode /> : null}
     </>
   )

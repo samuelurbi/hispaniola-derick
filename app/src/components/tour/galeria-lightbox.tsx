@@ -4,6 +4,7 @@ import * as CompactButton from '@/components/alignui/compact-button'
 import * as Modal from '@/components/alignui/modal'
 import { useExpansionFlip, type RectOrigen } from '@/lib/use-expansion-flip'
 import { t } from '@/lib/i18n'
+import { seoFoto, tituloVideo } from '@/data/fotos-seo'
 
 // Lightbox de la galería de la ficha (wireframe A1: "Ver 33 fotos →").
 //
@@ -23,6 +24,7 @@ export function GaleriaLightbox({
   onCerrar,
   origen = null,
   video = null,
+  alts,
 }: {
   fotos: string[]
   indiceInicial: number
@@ -39,6 +41,9 @@ export function GaleriaLightbox({
    *  la DIAPOSITIVA 0 y se pasa como una foto más, con sus flechas, su
    *  miniatura y su contador. `null` = galería solo de fotos, como siempre. */
   video?: { src: string; poster: string } | null
+  /** [2026-10-17, QA de /food-and-bar] Alt descriptivo de cada foto, en el
+   *  mismo orden que `fotos`. Sin él, se compone «etiqueta, foto N de M». */
+  alts?: string[]
 }) {
   const [indice, setIndice] = useState(indiceInicial)
   // Con video, la diapositiva 0 es el video y la foto `i` cae en `i + 1`. Ese
@@ -179,18 +184,38 @@ export function GaleriaLightbox({
                 controlsList="nodownload"
                 playsInline
                 preload="none"
-                aria-label={`${etiqueta}, video`}
+                aria-label={tituloVideo(video.src, `${etiqueta}, video`)}
+                title={tituloVideo(video.src, etiqueta)}
                 onClick={(e) => e.stopPropagation()}
                 className="max-h-full max-w-full rounded-card object-contain"
               />
             ) : (
-              <img
-                ref={refExpansion}
-                src={`/fotos/${fotos[indice - desfase]}.webp`}
-                alt={`${etiqueta}, foto ${indice + 1 - desfase} de ${fotos.length}`}
-                onClick={(e) => e.stopPropagation()}
-                className="max-h-full max-w-full rounded-card object-contain"
-              />
+              // [2026-11-27, Guía SEO de fotografías] alt y title del registro
+              // (data/fotos-seo.ts) y, si la foto tiene caption, se ENSEÑA debajo:
+              // la guía pide la descripción «visible cuando aporte valor».
+              // `alts` (el que pasa quien abre) sigue mandando sobre el registro.
+              <figure className="flex max-h-full min-h-0 max-w-full flex-col items-center gap-2">
+                <img
+                  ref={refExpansion}
+                  src={`/fotos/${fotos[indice - desfase]}.webp`}
+                  alt={
+                    alts?.[indice - desfase] ??
+                    seoFoto(fotos[indice - desfase])?.alt ??
+                    `${etiqueta}, ${t('photo')} ${indice + 1 - desfase} ${t('of')} ${fotos.length}`
+                  }
+                  title={seoFoto(fotos[indice - desfase])?.title}
+                  onClick={(e) => e.stopPropagation()}
+                  className="min-h-0 max-w-full flex-1 rounded-card object-contain"
+                />
+                {seoFoto(fotos[indice - desfase])?.caption ? (
+                  <figcaption
+                    onClick={(e) => e.stopPropagation()}
+                    className="max-w-2xl px-2 text-center text-sm text-white/80"
+                  >
+                    {seoFoto(fotos[indice - desfase])?.caption}
+                  </figcaption>
+                ) : null}
+              </figure>
             )}
           </div>
 
@@ -234,7 +259,9 @@ export function GaleriaLightbox({
                 key={f ?? 'video'}
                 type="button"
                 onClick={() => ir(i)}
-                aria-label={f === null ? 'Ver el video' : `Ver la foto ${i + 1 - desfase} de ${fotos.length}`}
+                // [2026-10-17] Estaban escritos en español fijo y salían así en la web en
+                // inglés; ahora pasan por el diccionario.
+                aria-label={f === null ? t('Watch the video') : `${t('See photo')} ${i + 1 - desfase} ${t('of')} ${fotos.length}`}
                 aria-current={i === indice}
                 // BORDE, no `ring`. Un ring de Tailwind se pinta POR FUERA de
                 // la caja, y esta tira es un contenedor con `overflow-x-auto`

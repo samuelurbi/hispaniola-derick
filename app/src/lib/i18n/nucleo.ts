@@ -35,7 +35,33 @@
  *  El precio: dos textos ingleses idénticos en contextos distintos comparten
  *  traducción. En este sitio no ha dado ningún problema (se revisó entero); el
  *  día que lo dé, ese texto concreto se desambigua con `tc()`. */
-import { ES } from './es'
+// [2026-12-01, auditoría de rendimiento pedida por Samuel] EL DICCIONARIO SE
+// PIDE SOLO SI HACE FALTA. `es.ts` son 2.500 entradas, 380 KB de JS
+// minificado: era el módulo más pesado del bundle y lo bajaba también quien lee
+// en inglés, que es la mayoría. Ahora es un trozo aparte que se importa:
+//   · al arrancar, si el idioma inicial es 'es' (main.tsx espera a
+//     `preparaIdioma()` antes del primer render, así que nunca se pinta en
+//     inglés a quien entra en español);
+//   · al cambiar a español con el selector o con el traductor de Chrome
+//     (`fijaIdiomaUI` espera al diccionario y LUEGO cambia: el remonte de
+//     proveedor.tsx ya lo encuentra cargado).
+// Mientras no está, `t()` devuelve el inglés: es su comportamiento de
+// siempre para lo que no está en el diccionario.
+let ES: Record<string, string> | null = null
+let cargandoES: Promise<void> | null = null
+
+function cargaES(): Promise<void> {
+  if (ES) return Promise.resolve()
+  cargandoES ??= import('./es').then((m) => {
+    ES = m.ES
+  })
+  return cargandoES
+}
+
+/** Deja listo el diccionario del idioma inicial antes del primer render. */
+export function preparaIdioma(): Promise<void> {
+  return actual === 'es' ? cargaES() : Promise.resolve()
+}
 
 export type IdiomaUI = 'en' | 'es'
 
@@ -48,10 +74,15 @@ const CLAVE = 'hispaniola.idioma'
  *  (`proveedor.tsx`) remontándolo. */
 let actual: IdiomaUI = 'en'
 const oyentes = new Set<() => void>()
+/** El último idioma que se pidió, por si llega otro antes que el diccionario. */
+let pedido: IdiomaUI = 'en'
 
-/** El inglés es el idioma del sitio; el español solo se propone a quien lo
- *  trae en el navegador. Una vez elige a mano, manda su elección: por eso se
- *  mira primero el almacenamiento. */
+/** [2026-10-13, Derick: «vuelve a dejar la página de Hispaniola tanto en
+ *  español como en inglés, todo dependiendo del navegador del cliente»]
+ *  Vuelve el comportamiento de antes del 03/10: el inglés es el idioma del
+ *  sitio y el español se le da a quien lo trae en el navegador. Si el visitante
+ *  elige a mano con el selector, manda su elección, por eso se mira primero el
+ *  almacenamiento. (El 03/10 se había dejado la web solo en inglés.) */
 function inicial(): IdiomaUI {
   if (typeof window === 'undefined') return 'en'
   try {
@@ -73,7 +104,16 @@ export function idiomaUI(): IdiomaUI {
 }
 
 export function fijaIdiomaUI(idioma: IdiomaUI) {
+  pedido = idioma
   if (idioma === actual) return
+  // [2026-12-01] Español sin diccionario todavía: se pide y se cambia al
+  // llegar. Si mientras tanto el visitante vuelve a inglés, gana lo último.
+  if (idioma === 'es' && !ES) {
+    void cargaES().then(() => {
+      if (pedido === 'es') fijaIdiomaUI('es')
+    })
+    return
+  }
   actual = idioma
   try {
     window.localStorage.setItem(CLAVE, idioma)
@@ -129,13 +169,16 @@ function vigilaAlTraductor() {
   if (actual !== 'es' && loEstanTraduciendo()) fijaIdiomaUI('es')
 }
 
+// [2026-10-13] Encendido otra vez con la web en dos idiomas: si alguien pulsa
+// «Traducir» en Chrome, se le sirve NUESTRO español (escrito a mano) en vez del
+// automático.
 vigilaAlTraductor()
 
 /** Traduce un texto de la interfaz. Si no está en el diccionario devuelve el
  *  inglés tal cual — deliberadamente, ver la cabecera. */
 export function t(texto: string): string {
   if (actual === 'en') return texto
-  return ES[texto] ?? texto
+  return ES?.[texto] ?? texto
 }
 
 /** Igual que `t()` pero rellenando huecos: `tp('{n} guests', { n: 4 })`.
@@ -156,7 +199,11 @@ export function tp(plantilla: string, valores: Record<string, string | number>):
  *  original usaba el punto (`1.782`, `91.607`) y el diccionario lo mantiene,
  *  así que aquí se usa `es-ES` y no `es-DO`, que formatea a la americana. */
 export function numero(n: number, opciones?: Intl.NumberFormatOptions): string {
-  return n.toLocaleString(actual === 'es' ? 'es-ES' : 'en-US', opciones)
+  // [2026-11-19] `useGrouping: 'always'` por defecto: `es-ES` solo separa los
+  // miles desde 5 cifras (minimumGroupingDigits = 2), así que 5720 salía
+  // «5720 reseñas» en la ficha y «5.720» en el resto. Quien pase su propio
+  // `useGrouping` manda.
+  return n.toLocaleString(actual === 'es' ? 'es-ES' : 'en-US', { useGrouping: 'always', ...opciones })
 }
 
 // ── Los datos (data/*.ts) ────────────────────────────────────────────────

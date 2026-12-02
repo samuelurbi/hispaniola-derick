@@ -9,6 +9,7 @@
 
 import type { AddOn } from '@/lib/tarifas'
 import { traducible } from '@/lib/i18n'
+import { REELS_PRODUCTO } from '@/data/reels-producto'
 
 export type PasoItinerario = {
   hora: string
@@ -76,6 +77,14 @@ export type SubVarianteTour = {
   descripcion: string
   capacidad: string
   tabla: TramoPrecio[]
+  /** [2026-10-30, Blanka en «Hispaniola Gerencia»: «Saona por catamaran no
+   *  puede tener funcion de reservar en linea, solo porque contamos con
+   *  disponibilidad de un tercero. Subcontratamos. Esas reservas las tengo que
+   *  hacer yo. Con lancha esta bien en linea»] Se sigue enseñando (info,
+   *  itinerario, precio), pero el widget no deja reservarla: manda a WhatsApp.
+   *  Odoo tambien se niega a cobrarla (`/pay`), por si alguien llega al pago
+   *  con un enlace viejo. */
+  soloConsulta?: boolean
   /** Foto del bote/modalidad, en /fotos (sin extensión). Opcional —
    *    sin foto, el widget pinta solo el nombre. */
   foto?: string
@@ -94,6 +103,11 @@ export type SubVarianteTour = {
    *  en la carta de 4 h—. La lógica de producto no puede colgar de un rótulo.
    *  Si falta, `cartaCharterDe` vuelve a leer `duracion` como antes. */
   duracionHoras?: number
+  /** [2026-10-14, el cliente: «hay uno que es solo Las Palmillas y Saona y
+   *  otro Mano Juan… organizarlo bien con los nombres e itinerarios»] El
+   *  recorrido de ESTA sub-variante. Si falta, la ficha pinta el general
+   *  (`ficha.itinerario`). En Saona cada barco hace un día distinto. */
+  itinerario?: PasoItinerario[]
 }
 
 /** Plato del menú BUFFET (Saona) — distinto del PlatoMenu de los paquetes
@@ -235,6 +249,23 @@ export type FichaTour = {
    *  (hero.mp4), que es el único video real que hay; cuando el cliente mande
    *  clips POR TOUR se cambia aquí y la ficha no se toca. */
   videoGaleria: string | null
+  /** [2026-11-04, Sr. Fernando, grupo MARKETING WEB: «el Snorkel Lover va para
+   *  el Coral Quest y el Semi-Privado para el Caribbean Escape… sé que son
+   *  horizontales, pero que al hacer clic salga el vídeo como un pop-up»]
+   *  Clip corto, vertical y mudo para la columna 9:16 del mosaico y el mini
+   *  reproductor. Así la página no descarga el vídeo entero (20-25 MB) solo
+   *  para el cartel: el completo se pide al pulsar. Sin cartel, se usa
+   *  `videoGaleria` para todo, como antes. */
+  videoGaleriaCartel?: { src: string; poster: string }
+  /** [2026-11-19, Sr. Fernando, Gerencia] Hasta 5 reels verticales que van
+   *  ARRIBA de la galería de fotos (que pasa a compacta). `cartel` = clip corto
+   *  mudo para el bucle; `src` = el reel completo con sonido. Ver `reels` en
+   *  galeria-mosaico.tsx. */
+  reels?: { src: string; poster: string; cartel?: string }[]
+  /** El vídeo completo es horizontal (16:9): el reproductor se abre apaisado
+   *  en vez de copiar la proporción 9:16 de la celda, que le recortaría los
+   *  lados. */
+  videoGaleriaApaisado?: boolean
   /** Quote sobre la foto principal del mosaico — portada de primeraResenaTour()
    *  de prototipo/app.js. Prueba social ANTES de scrollear (wireframe A1). */
   quoteDestacada: string
@@ -292,6 +323,17 @@ export type FichaTour = {
    *  Son ventajas REALES sacadas de `incluye`/`menuPremium` de esta misma
    *  ficha — no se inventa ninguna. */
   ventajasPremium?: string[]
+  /** [2026-11-19, Sr. Fernando, Gerencia: «desplazar comida hacia abajo»,
+   *  con la flecha a debajo de «What to Bring»] El menú se pinta después de
+   *  «What's Included / What to Bring» y antes de los vídeos, en vez de
+   *  arriba del itinerario. Solo en las fichas que lo pidieron. */
+  menuAbajo?: boolean
+  /** [2026-11-19, Sr. Fernando, Gerencia] Transporte privado ida y vuelta,
+   *  contratable en el checkout (paso de recogida). El precio de verdad lo pone
+   *  Odoo (`haa.addon` kind «transporte», según la zona del hotel); estos
+   *  números solo rotulan la casilla antes de que conteste. Por reserva, no
+   *  por persona: «por un cargo adicional». */
+  transportePrivado?: { precio: number; precioZonaLejana: number; zonasLejanas: string[] }
   /** [v2 2026-07-28] El widget de esta ficha abre SIEMPRE en piel premium
    *  (oscura con terminaciones doradas), haya o no toggle Light/Premium.
    *
@@ -352,7 +394,13 @@ const INCLUYE_MARINE_PARK: BeneficioIncluido[] = [
     titulo: 'Premium Open Bar',
     texto: 'Beer, aged rum, vodka, tequila, juices, soft drinks and water throughout the tour.',
   },
-  { titulo: 'Round-Trip Hotel Transportation', texto: 'Air-conditioned transportation from your hotel.' },
+  // [2026-11-19, Sr. Fernando, captura: «Private transportation can be added
+  // for an additional fee»] Esta lista la comparten Coral Quest y Caribbean
+  // Escape, que son justo los dos tours con transporte privado.
+  {
+    titulo: 'Round-Trip Hotel Transportation',
+    texto: 'Air-conditioned transportation from your hotel. Private transportation can be added for an additional fee.',
+  },
   { titulo: 'Wi-Fi On Board', texto: 'Stay connected throughout your experience.' },
   {
     titulo: 'Floating Bar at the Natural Pool',
@@ -363,8 +411,33 @@ const INCLUYE_MARINE_PARK: BeneficioIncluido[] = [
   // profesionales»] Texto literal de la variante 1 que mandaron. La
   // plataforma no se nombra —ellos mismos no la nombran en sus variantes—:
   // si mañana cambian de proveedor, «our online photo gallery» sigue valiendo.
-  { titulo: 'Complimentary Tour Photos', texto: 'GoPro photos uploaded after your tour to our online photo gallery.' },
+  // [2026-11-19, Sr. Fernando: «en todos los lugares que aparece fotos cambiar
+  // por go pro fotos»] Título con GoPro; el texto ya lo decía.
+  { titulo: 'Complimentary GoPro Photos', texto: 'GoPro photos uploaded after your tour to our online photo gallery.' },
 ]
+
+// [2026-11-19, Sr. Fernando, Gerencia] Caribbean Escape se separa de la lista
+// compartida: (1) «eliminar artificial reefs del primer bloque: Exclusive
+// marine park access» y (2) «añadir otro punto después de floating bar and the
+// natural pool», texto literal suyo. Coral Quest sigue con la compartida: no
+// pidió tocarla. ⚠️ El texto literal dice «ideal spot for families with
+// children», y esta ficha es 15+: se publica tal cual lo mandó.
+const INCLUYE_CARIBBEAN_ESCAPE: BeneficioIncluido[] = INCLUYE_MARINE_PARK.flatMap((b) => {
+  if (b.titulo === 'Exclusive Marine Park Access') {
+    return [{ ...b, texto: 'Snorkel in our protected Marine Park featuring the Underwater Museum and coral restoration gardens.' }]
+  }
+  if (b.titulo === 'Floating Bar at the Natural Pool') {
+    return [
+      b,
+      {
+        titulo: 'Second Snorkeling Stop at the Artificial Reef',
+        texto:
+          'Snorkel in shallow waters at our artificial reef, where schools of fish gather and you can spot some of the greatest variety of marine life in the Bávaro Reef. It’s an ideal spot for families with children and beginner snorkelers.',
+      },
+    ]
+  }
+  return [b]
+})
 
 // Traducción NUESTRA (el cliente no da estos dos bloques): son datos reales
 // portados del tarifario y de la web, solo cambian de idioma. Compartidos por
@@ -407,7 +480,7 @@ const RECOMENDACIONES_V3 = [
 // certified Angus beef, Surf & Turf, vegetarian dishes»). Los 7 los sirven las
 // tres fichas, asi que se traducen una vez.
 const MENU_PREMIUM_CASA: PlatoMenu[] = [
-  { nombre: 'Seafood', desc: 'Lobster, octopus, shrimp', foto: 'plato-mariscos' },
+  { nombre: 'Seafood', desc: 'Lobster, shrimp', foto: 'plato-mariscos' },
   { nombre: 'Meat', desc: 'Certified Angus beef', foto: 'plato-carne' },
   { nombre: 'Surf & Turf', desc: 'Lobster + Angus beef', foto: 'plato-surf-turf' },
   { nombre: 'Vegetarian', desc: 'Zucchini ceviche', foto: 'plato-vegetariano' },
@@ -424,12 +497,13 @@ export const FICHAS: Record<string, FichaTour> = traducible({
     // y por eso ocupa el H1 tal cual, con su «(15+)» incluido. El corto
     // —«Caribbean Escape»— vive en TOURS de data/home.ts; ahí está la tabla
     // que traduce los dos nombres viejos.
-    tituloLargo: 'Caribbean Escape: An Adults-Only Ocean Experience (15+)',
+    // [2026-10-30] PDF HAA-LEG-002 §8: edad mínima 15, no «solo adultos».
+    tituloLargo: 'Caribbean Escape: An Ocean Experience for Ages 15+',
     // [v3 2026-08-06, WEBSITE-TOURS pág. 2] Título APROBADO del bloque de
     // descripción, literal. Convive con el H1 del hero, que sigue siendo el
     // NOMBRE del producto (el que usan el ticker, el grid y el megamenú): uno
     // dice qué compras, el otro por qué.
-    promesa: 'The Ultimate Adults-Only Catamaran Tour in Punta Cana',
+    promesa: 'The Ultimate 15+ Catamaran Tour in Punta Cana',
     // [v3 2026-08-06, WEBSITE-TOURS pág. 1 + slide 71] Los 4 chips aprobados
     // (el cliente tachó «Cancelación gratis») + «Ages 15+», que es la regla
     // concreta que pidió en la reunión («los niños de 15 en adelante»).
@@ -445,7 +519,8 @@ export const FICHAS: Record<string, FichaTour> = traducible({
       'Premium Lunch',
       'Ages 15+',
     ],
-    audiencia: 'Adults only',
+    // [2026-10-30] PDF HAA-LEG-002 §8: edad mínima 15, no «solo adultos».
+    audiencia: 'Ages 15+',
     // «4 hours», no «4 horas»: este string se compone dentro del título del
     // itinerario aprobado («Itinerary — 4 Hours») y de la ficha técnica. Las
     // otras 3 fichas lo pasan a inglés en su propio commit de F3.
@@ -503,30 +578,34 @@ export const FICHAS: Record<string, FichaTour> = traducible({
     // producto se anuncia como semi-privado —«no more than 35% of the
     // catamaran's capacity», «Limited Participants», «plenty of personal
     // space»— y tres de las cinco lo contradicen o lo despistan:
-    //   · `tour-escape-14` y `tour-escape-15` enseñan un barco LLENO de gente.
+    //   · `santa-maria-catamaran-group-punta-cana` y `catamaran-guests-anchored-beach-bavaro` enseñan un barco LLENO de gente.
     //     La 14 es además del «SANTA MARIA», que es un barco del charter.
-    //   · `tour-escape-16` está tomada en una LANCHA, no en el catamarán.
+    //   · `guests-tasting-seafood-boat-punta-cana` está tomada en una LANCHA, no en el catamarán.
     // Se publican porque el cliente las manda para esta ficha, y el último
     // lugar limita el daño. Si alguna sobra, son esas tres.
     galeriaCompleta: [
-      'tour-escape-5',
-      'tour-escape-1',
-      'tour-escape-11',
-      'tour-escape-10',
-      'tour-escape-7',
-      'tour-escape-3',
-      'tour-escape-8',
-      'tour-escape-9',
-      'tour-escape-2',
-      'tour-escape-4',
-      'tour-escape-6',
-      'tour-escape-12',
-      'tour-escape-13',
-      'tour-escape-14',
-      'tour-escape-15',
-      'tour-escape-16',
+      'guided-snorkeling-coral-reef-bavaro',
+      'couple-coconuts-beach-punta-cana',
+      'snorkelers-coral-reef-bavaro',
+      'tropical-fish-coral-reef-bavaro',
+      'angelfish-coral-nursery-snorkeling-bavaro',
+      'natural-pools-bavaro-punta-cana',
+      'floating-kitchen-seafood-lunch-punta-cana',
+      'couple-catamaran-cruise-punta-cana',
+      'seafood-lunch-aboard-catamaran-punta-cana',
+      'guests-coral-nursery-tanks-punta-cana',
+      'sea-turtle-punta-cana-protected-waters',
+      'small-group-catamaran-punta-cana',
+      'sailing-catamaran-palm-beach-punta-cana',
+      'santa-maria-catamaran-group-punta-cana',
+      'catamaran-guests-anchored-beach-bavaro',
+      'guests-tasting-seafood-boat-punta-cana',
     ],
-    videoGaleria: '/video/hero.mp4',
+    // [2026-11-19, Sr. Fernando] Los 5 reels de arriba. Reparto en data/reels-producto.ts.
+    reels: REELS_PRODUCTO.caribbeanEscape,
+    videoGaleria: '/video/tours/caribbean-escape.mp4',
+    videoGaleriaCartel: { src: '/video/tours/caribbean-escape-cartel.mp4', poster: '/video/tours/caribbean-escape-cartel.jpg' },
+    videoGaleriaApaisado: true,
     quoteDestacada: 'The coral was the highlight of the trip. The biologist explained everything to us.',
     // [v3 2026-08-06, WEBSITE-TOURS pág. 8] Itinerario APROBADO, con DOBLE
     // SALIDA: cada parada trae la hora del turno de mañana y la del de tarde
@@ -554,9 +633,10 @@ export const FICHAS: Record<string, FichaTour> = traducible({
       },
       {
         hora: '10:00 AM / 2:00 PM',
-        titulo: 'Snorkeling at the Marine Park',
+        // [2026-11-19, Sr. Fernando] Título literal («texto negrita»).
+        titulo: 'Snorkeling at the Marine Park / Exclusive for Hispaniola Clients',
         texto:
-          'Explore our exclusive Marine Park, home to the Underwater Museum (launch date: Nov 1st), coral restoration gardens and artificial reefs that attract abundant tropical marine life.',
+          'Explore our exclusive Marine Park, home to the Underwater Museum (launch date: Nov 15th), coral restoration gardens and artificial reefs that attract abundant tropical marine life.',
       },
       {
         hora: '11:15 AM / 3:15 PM',
@@ -566,7 +646,8 @@ export const FICHAS: Record<string, FichaTour> = traducible({
       },
       {
         hora: '12:00 PM / 4:00 PM',
-        titulo: 'Natural Pool & Floating Kitchen',
+        // [2026-11-19, Sr. Fernando] Título literal («texto negrita»).
+        titulo: 'Natural Pool, Floating Kitchen & Artificial Reefs / Exclusive for Hispaniola Clients',
         texto:
           "Swim in Punta Cana's famous crystal-clear natural pool before enjoying your freshly prepared gourmet lunch from our signature Floating Kitchen. No buffets. Every meal is cooked fresh on board.",
       },
@@ -586,12 +667,13 @@ export const FICHAS: Record<string, FichaTour> = traducible({
     // esta ficha y los 8 pesan igual, que es como él los presenta.
     // ⚠️ «Wi-Fi On Board» ya se prometía (estaba en incluyeExtra) — el dato no
     // es nuevo, solo sube de categoría.
-    incluye: INCLUYE_MARINE_PARK,
+    incluye: INCLUYE_CARIBBEAN_ESCAPE,
     noIncluido: NO_INCLUIDO_MARINE_PARK,
     queLlevar: QUE_LLEVAR_MARINE_PARK,
     recomendaciones: RECOMENDACIONES_V3,
     faqTour: [
-      { p: 'What if it rains?', r: 'Full refund or a date change, at no cost.' },
+      // [2026-10-30] Cláusula 3 de HAA-LEG-002 (Marketing): se intenta reprogramar y, si no se puede, reembolso total. Antes daba a elegir.
+      { p: 'What if it rains?', r: 'If the tour is canceled due to weather or sea conditions, we will try to reschedule it. If that is not possible, we will refund the full price of the tour.' },
       { p: 'Is there a restroom on board?', r: 'Yes, every one of our boats has a restroom.' },
       { p: 'Can I come if I cannot swim?', r: 'Yes, the snorkeling is in shallow water and life jackets are available.' },
       {
@@ -599,6 +681,10 @@ export const FICHAS: Record<string, FichaTour> = traducible({
         r: 'Only if you choose to pay the 25% deposit, the balance gets a 5% discount when paid in cash.',
       },
     ],
+    // [2026-11-19, Sr. Fernando] Comida debajo de «What to Bring».
+    menuAbajo: true,
+    // [2026-11-19, Sr. Fernando] «Uvero Alto y Cap Cana: US$60. Demás zonas: US$50».
+    transportePrivado: { precio: 50, precioZonaLejana: 60, zonasLejanas: ['Uvero Alto', 'Cap Cana'] },
     tambienTeGusta: ['coral-quest', 'private-charter'],
     // [v2 2026-07-27] Las 4 ventajas del comparador (slide 17) y de la caja de
     // upsell del widget (slide 5). Salen de menuPremium/incluye de esta misma
@@ -613,7 +699,8 @@ export const FICHAS: Record<string, FichaTour> = traducible({
       'Lobster, certified Angus beef and Surf & Turf on your plate',
       '7 dishes to choose from instead of 2',
       'Vegetarian options and seafood cocktail',
-      'Your tour photos, included',
+      // [2026-11-19, Sr. Fernando] Fuera «Your tour photos, included»: las
+      // fotos van en Light y en Premium, no son ventaja de ninguno.
     ],
     // ⚡ [2026-09-01, Samuel: «eliminar el upsell del álbum completo máxima
     // calidad»] ESTA FICHA SE QUEDA SIN EXTRAS. El álbum de fotos era el único
@@ -702,6 +789,13 @@ export const FICHAS: Record<string, FichaTour> = traducible({
     menuLight: [
       { nombre: 'Grilled chicken breast', desc: 'With potatoes and vegetables', foto: 'plato-chicken-bodegon' },
       { nombre: 'Grilled fish fillet', desc: 'With potatoes and vegetables', foto: 'plato-fish-bodegon' },
+      // [2026-11-19, Sr. Fernando] El Light también lleva el Kid's Meal.
+      {
+        nombre: "Kid's Meal",
+        desc: 'Burger, chicken strips, sausage and fries',
+        foto: 'plato-kids-meal',
+        soloNinos: true,
+      },
     ],
     menuPremium: [
       ...MENU_PREMIUM_CASA,
@@ -746,7 +840,10 @@ export const FICHAS: Record<string, FichaTour> = traducible({
       'Lobster, certified Angus beef and Surf & Turf on your plate',
       '8 dishes to choose from instead of 2',
       'Vegetarian options and seafood cocktail',
-      "Kid's Meal for the little ones",
+      // [2026-11-19, Sr. Fernando, Gerencia, con captura del comparador: «sí
+      // incluye el kids meal para los pequeños el Light»] Fuera de las
+      // ventajas: el Kid's Meal va en los dos paquetes (Odoo ya lo daba así:
+      // el niño lleva su Kid's Meal salvo que suba al menú de adulto).
     ],
     // v3 (2026-07-17, web del cliente): 18 fotos reales de la excursión
     // familiar (la web tenía `images/excursions/educational/{4,5,7,8,10,11,
@@ -758,20 +855,24 @@ export const FICHAS: Record<string, FichaTour> = traducible({
     // vivas en las páginas que también las usaban.
     // El orden es EDITORIAL: las primeras son las que se ven sin abrir el visor.
     galeriaCompleta: [
-      'tour-coral-9',
-      'tour-coral-5',
-      'tour-coral-7',
-      'tour-coral-10',
-      'tour-coral-8',
-      'tour-coral-1',
-      'tour-coral-3',
-      'tour-coral-6',
-      'tour-coral-12',
-      'tour-coral-4',
-      'tour-coral-11',
-      'tour-coral-2',
+      'coral-nursery-snorkeling-bavaro',
+      'artificial-reef-tropical-fish-punta-cana',
+      'kids-guided-snorkeling-punta-cana',
+      'snorkeler-coral-reef-wall-bavaro',
+      'sea-turtles-shallow-water-punta-cana',
+      'marine-conservation-education-punta-cana',
+      'guide-showing-coral-family-catamaran',
+      'kid-catamaran-ladder-snorkeling-punta-cana',
+      'coral-nursery-tanks-visitors-punta-cana',
+      'family-catamaran-excursion-punta-cana',
+      'coral-restoration-exhibit-punta-cana',
+      'kids-coral-reef-restoration-punta-cana',
     ],
-    videoGaleria: '/video/hero.mp4',
+    // [2026-11-19, Sr. Fernando] Los 5 reels de arriba. Reparto en data/reels-producto.ts.
+    reels: REELS_PRODUCTO.coralQuest,
+    videoGaleria: '/video/tours/coral-quest.mp4',
+    videoGaleriaCartel: { src: '/video/tours/coral-quest-cartel.mp4', poster: '/video/tours/coral-quest-cartel.jpg' },
+    videoGaleriaApaisado: true,
     quoteDestacada: 'Perfect for going with kids. Everyone felt safe.',
     itinerarioTitulo: 'Marine Park Journey',
     itinerarioNota:
@@ -796,21 +897,24 @@ export const FICHAS: Record<string, FichaTour> = traducible({
       {
         // ⚡ [2026-09-01, Samuel] 9:15/1:15 → 9:00/1:00, igual que `horarios`.
         hora: '9:00 AM / 1:00 PM',
-        titulo: 'Private Marina & Marine Interpretation Center',
+        // [2026-11-19, Sr. Fernando] Título y texto literales.
+        titulo: 'Marine Interpretation Center',
         texto:
-          "Check in at our private marina before visiting our Marine Interpretation Center, where you'll meet our Foundation Conservation Team and discover how we're restoring and protecting Punta Cana's coral reefs through one of the Dominican Republic's leading marine conservation projects.",
+          "Upon arrival, visit our Marine Interpretation Center, where you’ll meet our Foundation’s conservation team and discover how we’re restoring and protecting Punta Cana’s coral reefs through one of the Dominican Republic’s leading marine conservation projects.",
       },
       {
         hora: '10:00 AM / 2:00 PM',
-        titulo: 'Natural Pool & Symbolic Coral Planting',
+        // [2026-11-19, Sr. Fernando] Título literal («texto negrita»).
+        titulo: 'Natural Pool, Symbolic Coral Planting / Exclusive for Hispaniola Clients',
         texto:
           'Take part in a symbolic coral planting activity, then enjoy your first snorkeling experience in the crystal-clear Natural Pool, surrounded by our artificial reefs designed to attract tropical marine life.',
       },
       {
         hora: '10:45 AM / 2:45 PM',
-        titulo: 'Snorkeling at the Marine Park',
+        // [2026-11-19, Sr. Fernando] Título literal («texto negrita»).
+        titulo: 'Snorkeling at the Marine Park / Exclusive for Hispaniola Clients',
         texto:
-          'Explore our protected Marine Park, home to the Underwater Museum (launch date: Nov 1st), coral restoration gardens and thriving reef ecosystems. Keep an eye out for sea turtles, which are frequently spotted during this part of the journey.',
+          'Explore our protected Marine Park, home to the Underwater Museum (launch date: Nov 15th), coral restoration gardens and thriving reef ecosystems. Keep an eye out for sea turtles, which are frequently spotted during this part of the journey.',
       },
       {
         hora: '11:45 AM / 3:45 PM',
@@ -852,6 +956,10 @@ export const FICHAS: Record<string, FichaTour> = traducible({
         r: 'Only if you choose to pay the 25% deposit, the balance gets a 5% discount when paid in cash.',
       },
     ],
+    // [2026-11-19, Sr. Fernando] Comida debajo de «What to Bring».
+    menuAbajo: true,
+    // [2026-11-19, Sr. Fernando] «Uvero Alto y Cap Cana: US$60. Demás zonas: US$50».
+    transportePrivado: { precio: 50, precioZonaLejana: 60, zonasLejanas: ['Uvero Alto', 'Cap Cana'] },
     tambienTeGusta: ['caribbean-escape', 'private-charter'],
     // ⚡ [2026-09-01, Samuel] Sin extras: el álbum de fotos sale de las 4
     // fichas. Ver la nota del semi-privado y lib/tarifas.ts.
@@ -1026,7 +1134,7 @@ export const FICHAS: Record<string, FichaTour> = traducible({
         // ⚠️ Mismo error que GrandMa: el 20 era el corte del menu emplatado,
         // no el aforo. Copy aprobado y tarifario coinciden en 45.
         descripcion: 'Premium cruise · 4h · up to 45 guests',
-        capacidad: 'Up to 45 guests (plated up to 20, skewers from 21)',
+        capacidad: 'Up to 45 guests (plated up to 19, skewers from 20)',
         duracion: '4 hours',
         duracionHoras: 4,
         foto: 'flota-santa-maria',
@@ -1156,7 +1264,7 @@ export const FICHAS: Record<string, FichaTour> = traducible({
           // carta: la del buffet de pinchos no existe por escrito todavia y
           // este proyecto no inventa platos. Cuando llegue, es una carta mas.
           aforo: 'Up to 20 guests',
-          nota: 'From 21 guests the menu changes. See the skewer buffet.',
+          nota: 'From 20 guests the menu changes. See the skewer buffet.',
           // Son los 7 platos Premium de la casa — los mismos que el copy
           // aprobado describe («seafood, certified Angus beef, Surf & Turf,
           // vegetarian dishes and more») y los mismos que ya sirven el
@@ -1176,7 +1284,7 @@ export const FICHAS: Record<string, FichaTour> = traducible({
           id: '3h',
           pestana: '3-hour menu',
           aforo: 'Up to 20 guests',
-          nota: 'From 21 guests the menu changes. See the skewer buffet.',
+          nota: 'From 20 guests the menu changes. See the skewer buffet.',
           titulo: 'Taste of Hispaniola Menu',
           // Nombre canonico del menu de 3 h, de WEBSITE-TOURS pag. 17.
           texto:
@@ -1203,8 +1311,8 @@ export const FICHAS: Record<string, FichaTour> = traducible({
           // hasta 20 pax; skewers de 21 pax en adelante») tanto en los de 3 h
           // como en los de 4 h.
           id: '21+',
-          pestana: 'Groups of 21+',
-          aforo: 'From 21 guests',
+          pestana: 'Groups of 20+',
+          aforo: 'From 20 guests',
           titulo: 'Skewer buffet',
           // Sin sello «New» (Samuel, 2026-08-07). El cliente lo dibuja en su
           // maqueta de la slide 74, pero en la fila de pestanas no marcaba una
@@ -1213,7 +1321,7 @@ export const FICHAS: Record<string, FichaTour> = traducible({
           // distintivo: las tres son igual de vigentes y lo que las separa es
           // la regla (duracion o numero de personas), no la antiguedad.
           texto:
-            'From 21 guests, on both 3-hour and 4-hour charters, the menu is served as a skewer buffet: chicken, beef and shrimp, freshly grilled on board and served for the whole group.',
+            'From 20 guests, on both 3-hour and 4-hour charters, the menu is served as a skewer buffet: chicken, beef and shrimp, freshly grilled on board and served for the whole group.',
           // Sin rejilla de platos: en un buffet no se elige plato por persona,
           // asi que la carta no tiene nada que listar. Lo que hay que enseñar
           // es la mesa, la racion y el servicio — el bento de abajo.
@@ -1281,7 +1389,7 @@ export const FICHAS: Record<string, FichaTour> = traducible({
     // Van en 4ª y 8ª posición y no al final, porque el final de esta lista es lo
     // que solo se ve abriendo el visor y las dos son de las mejores del grupo:
     // la mesa montada a bordo y el grupo en la proa.
-    // ⚠️ `tour-charter-11` es BYTE A BYTE la misma imagen que `ev-weddings-6`
+    // ⚠️ `large-group-natural-pool-punta-cana` es BYTE A BYTE la misma imagen que `large-group-natural-pool-catamarans-bavaro`
     // (mismo md5; el cliente puso `_MG_9277.jpg` en las carpetas de bodas y de
     // charter a la vez). Sale, por tanto, en /events/weddings y aquí. Tiene
     // sentido —una boda a bordo de un charter privado es las dos cosas— pero
@@ -1289,35 +1397,44 @@ export const FICHAS: Record<string, FichaTour> = traducible({
     // [2026-09-01, 3ª entrega] 12 → 18: entran las 6 de `PRIVATE CHARTER/AGREGAR`.
     // Las seis son de GRUPO, que es exactamente lo que vende esta ficha («the
     // whole catamaran for your group»), así que aquí no hay la tensión que sí
-    // tienen las de Caribbean Escape. `tour-charter-13` (la proa bajo el
+    // tienen las de Caribbean Escape. `friends-private-catamaran-rainbow-punta-cana` (la proa bajo el
     // arcoíris) abre el bloque nuevo: es la mejor foto de toda la entrega.
-    // ⚠️ `tour-charter-18` es BYTE A BYTE la misma imagen que `tour-escape-13`
+    // ⚠️ `sailing-catamaran-palm-beach-punta-cana` es BYTE A BYTE la misma imagen que `sailing-catamaran-palm-beach-punta-cana`
     // (md5 abb59445): el cliente puso `_DSC0082.jpg` en las dos carpetas, así
-    // que sale en los dos tours. Es el segundo caso —`tour-charter-11` ya era
-    // idéntica a `ev-weddings-6`— y queda anotado por si molesta verla repetida.
-    // ⚠️ `tour-charter-17` es de una boda a bordo (hay novia con vestido). Cabe
+    // que sale en los dos tours. Es el segundo caso —`large-group-natural-pool-punta-cana` ya era
+    // idéntica a `large-group-natural-pool-catamarans-bavaro`— y queda anotado por si molesta verla repetida.
+    // ⚠️ `bride-guests-private-catamaran-punta-cana` es de una boda a bordo (hay novia con vestido). Cabe
     // en un charter privado, pero si se quiere separar bodas de charter, es esa.
     galeriaCompleta: [
-      'tour-charter-8',
-      'tour-charter-6',
-      'tour-charter-5',
-      'tour-charter-12',
-      'tour-charter-1',
-      'tour-charter-2',
-      'tour-charter-3',
-      'tour-charter-11',
-      'tour-charter-9',
-      'tour-charter-4',
-      'tour-charter-7',
-      'tour-charter-10',
-      'tour-charter-13',
-      'tour-charter-14',
-      'tour-charter-15',
-      'tour-charter-16',
-      'tour-charter-17',
-      'tour-charter-18',
+      'customized-private-boat-celebration-punta-cana',
+      'private-catamaran-cruise-bavaro-coast',
+      'friends-coconuts-beach-private-boat-punta-cana',
+      'guests-natural-pool-private-catamarans-bavaro',
+      'private-catamaran-waterslide-punta-cana',
+      'friends-lunch-private-catamaran-punta-cana',
+      'crew-serving-lobster-private-catamaran',
+      'large-group-natural-pool-punta-cana',
+      'group-party-hats-private-catamaran-punta-cana',
+      'natural-pools-bavaro-punta-cana',
+      'aerial-private-sailing-catamaran-punta-cana',
+      'sea-turtle-punta-cana-protected-waters',
+      'friends-private-catamaran-rainbow-punta-cana',
+      'group-coconuts-beach-punta-cana',
+      'decorated-private-catamaran-palm-beach',
+      'private-catamaran-charter-punta-cana',
+      'bride-guests-private-catamaran-punta-cana',
+      'sailing-catamaran-palm-beach-punta-cana',
     ],
-    videoGaleria: '/video/hero.mp4',
+    // [2026-11-17, MARKETING WEB / Sr. Fernando] El montaje de los botes
+    // privados reemplaza al placeholder `/video/hero.mp4`. Es el mismo clip que
+    // ahora acompaña a bodas y party boat. 9:16, se abre con sonido al pulsar.
+    // [2026-11-19, Sr. Fernando] Los 5 reels de arriba. Reparto en data/reels-producto.ts.
+    reels: REELS_PRODUCTO.privateCharter,
+    videoGaleria: '/video/private-boats.mp4',
+    videoGaleriaCartel: {
+      src: '/video/private-boats-cartel.mp4',
+      poster: '/video/private-boats-poster.jpg',
+    },
     quoteDestacada: 'They tailored everything for us, the whole boat just for the family.',
     // [v3 2026-08-06, WEBSITE-TOURS pag. 20: «QUITAR HORAS Y PONER DEBAJO DE
     // PLAYA DESIERTA SOLO EN TOUR DE 4 HORAS»] Las horas desaparecen — un
@@ -1368,7 +1485,8 @@ export const FICHAS: Record<string, FichaTour> = traducible({
       'WiFi on board',
       'Snorkeling gear (every size)',
       'Marine biologist as your guide on the reef',
-      'Free photos uploaded to our online photo gallery',
+      // [2026-11-19, Sr. Fernando] «go pro fotos».
+      'Free GoPro photos uploaded to our online photo gallery',
     ],
     // ⚡ [2026-09-01, Samuel] Fuera la langosta (ya no se vende aquí) y fuera el
     // álbum de fotos, que además nunca estuvo en esta línea. Lo que queda son
@@ -1400,7 +1518,8 @@ export const FICHAS: Record<string, FichaTour> = traducible({
       // add-on de este tour.
       { p: 'Can I choose the menu?', r: 'Yes, we agree the seven dishes with you (seafood, meat, Surf & Turf, vegetarian and the chicken, beef or shrimp skewers).' },
       { p: 'Do you accept corporate payments?', r: 'Yes, see the Corporate & MICE page for formal invoicing.' },
-      { p: 'What if it rains?', r: 'Full refund or a date change, at no cost.' },
+      // [2026-10-30] Cláusula 3 de HAA-LEG-002 (Marketing): se intenta reprogramar y, si no se puede, reembolso total. Antes daba a elegir.
+      { p: 'What if it rains?', r: 'If the tour is canceled due to weather or sea conditions, we will try to reschedule it. If that is not possible, we will refund the full price of the tour.' },
     ],
     tambienTeGusta: ['caribbean-escape', 'coral-quest'],
     // ⚡⚡ [2026-09-01, Samuel] LOS DOS ADD-ONS QUE HABÍA AQUÍ SE VAN, Y ENTRAN
@@ -1433,21 +1552,25 @@ export const FICHAS: Record<string, FichaTour> = traducible({
     addOns: [
       {
         id: 'comida-maite',
-        etiqueta: 'Add the on-board meal',
-        descripcion:
-          'The Maite group rate covers the boat. Add lunch freshly grilled on board for US$ 20 per guest.',
+        // [2026-10-14, Derick] Siempre con comida: obligatoria, igual que en
+        // Odoo (`haa.addon.mandatory`). US$ 25 en los dos barcos.
+        etiqueta: 'Meal on board',
+        descripcion: 'Lunch cooked on board, included with your booking.',
         base: 'persona',
-        precio: 20,
+        precio: 25,
+        obligatorio: true,
         soloSubVariantes: ['maite'],
         soloHastaPersonas: 8,
       },
       {
         id: 'comida-santa-maria',
-        etiqueta: 'Add the on-board meal',
-        descripcion:
-          'The Santa Maria group rate covers the boat. Add lunch freshly grilled on board for US$ 25 per guest.',
+        // [2026-10-14, Derick] Siempre con comida: obligatoria, igual que en
+        // Odoo (`haa.addon.mandatory`). US$ 25 en los dos barcos.
+        etiqueta: 'Meal on board',
+        descripcion: 'Lunch cooked on board, included with your booking.',
         base: 'persona',
         precio: 25,
+        obligatorio: true,
         soloSubVariantes: ['santa-maria'],
         soloHastaPersonas: 13,
       },
@@ -1477,8 +1600,13 @@ export const FICHAS: Record<string, FichaTour> = traducible({
     // PRODUCTO y pasa a ser el del ITINERARIO. Se respeta tal cual.
     descripcionLarga: [
       "Saona Island is one of the Dominican Republic's most iconic destinations, famous for its powder-white beaches, crystal-clear turquoise waters and breathtaking Natural Pool, where giant starfish can often be seen resting on the sandy bottom.",
-      "Departing from Bayahibe, you'll spend the day exploring the island's most beautiful locations, including Catuano, Las Palmillas and, on our Fishing Town itinerary, the charming fishing village of Mano Juan.",
-      'Choose the experience that best suits your group: Private Speedboat, the fastest and most exclusive option, for up to 9 guests. Catamaran, the classic Caribbean sailing experience. Speedboat Adventure, including stops at Mano Juan and Playa Toro.',
+      "Departing from Bayahibe, you'll spend the day exploring the island's most beautiful locations, including Catuano, Las Palmillas and, on Saona Island Mano Juan, the charming fishing village of Mano Juan.",
+      // [2026-10-14, el cliente, con el folleto viejo «Saona Island 2026»] Las
+      // dos lanchas se llaman por A DONDE VAN: «Isla Saona Catuano» (Catuano y
+      // la piscina de Las Palmillas) e «Isla Saona Mano Juan» (Mano Juan,
+      // Playa Toro y la piscina). Antes eran «Private Speedboat» y «Speedboat
+      // Adventure», nombres que no decian cual era cual.
+      'Choose the experience that best suits your group: Saona Island Catuano, by speedboat to Catuano beach and the Las Palmillas Natural Pool. Saona Island Mano Juan, by speedboat to the fishing village of Mano Juan, Playa Toro and the Natural Pool. Catamaran, the classic Caribbean sailing experience for larger groups.',
       'All options include a traditional Dominican buffet served on the island and time to relax in the famous Natural Pool at Las Palmillas.',
       'As the day comes to an end, enjoy a scenic cruise back along the Caribbean coastline before returning to your hotel.',
     ],
@@ -1497,9 +1625,12 @@ export const FICHAS: Record<string, FichaTour> = traducible({
         // persona de 11 a 25 que, con el aforo aprobado, no existe. Se corta
         // en 9 — el ultimo tramo de grupo que el tarifario define (US$ 1.280).
         // Las plazas 10 a 25 salen del widget.
-        nombre: 'Private Speedboat',
-        descripcion: 'The fastest, most exclusive way',
-        capacidad: 'Up to 9 guests',
+        // [2026-10-14] -> «Saona Island Catuano». Ver `descripcionLarga`.
+        nombre: 'Saona Island Catuano',
+        descripcion: 'Speedboat to Catuano & the Natural Pool',
+        // [2026-10-14] El folleto 2026 la vende de 1 a 25 (grupo hasta 10,
+        // por persona de 11 a 25), igual que la tabla de abajo y Odoo.
+        capacidad: 'Up to 10 guests (+US$ 130 per person from 11 up to 25)',
         tabla: [
           // [tarifa-v2] Corregido 2026-07-27 contra la web original. Tenía
           // TRES errores: (a) empezaba en `desde: 6`, así que 1-5 personas no
@@ -1523,6 +1654,19 @@ export const FICHAS: Record<string, FichaTour> = traducible({
           { desde: 10, hasta: 10, precio: 1340, tipo: 'grupo' },
           { desde: 11, hasta: 25, precio: 130, tipo: 'persona' },
         ],
+        // [2026-10-14] Literal del folleto «Saona Island 2026», pág. 5
+        // (Speedboat Option). Primero la piscina, luego la isla.
+        itinerario: [
+          { hora: '8:00 AM', titulo: 'Hotel Pickup', texto: 'Air-conditioned transportation to Bayahibe (about 1 hour 30 minutes, depending on your hotel).' },
+          { hora: '9:15 AM', titulo: 'Arrival at Bayahibe', texto: 'Check in at the pier.' },
+          { hora: '9:30 AM', titulo: 'Speedboat to the Natural Pool', texto: 'About 30–40 minutes of navigation to Las Palmillas.' },
+          { hora: '10:10 AM', titulo: 'Natural Pool at Las Palmillas', texto: 'Shallow turquoise water where you can see the famous giant starfish.' },
+          { hora: '10:40 AM', titulo: 'On to Saona Island', texto: 'About 1 hour of navigation.' },
+          { hora: '11:45 AM', titulo: 'Saona Island · Catuano', texto: 'A 3-hour stay for the buffet lunch, relaxing and swimming, with deckchairs, hammocks and four-poster beds under the coconut trees.' },
+          { hora: '2:45 PM', titulo: 'Departure from Saona', texto: 'Navigation back along the coast.' },
+          { hora: '4:00 PM', titulo: 'Arrival at Bayahibe', texto: '' },
+          { hora: '5:30–6:00 PM', titulo: 'Back at your hotel', texto: 'Depending on your hotel.' },
+        ],
       },
       {
         id: 'fishing',
@@ -1535,8 +1679,9 @@ export const FICHAS: Record<string, FichaTour> = traducible({
         // enlaces sin ganar nada.
         // ⚠️ Su aforo NO se toca: el copy aprobado solo da cifra para el
         // Private Speedboat. Los tramos siguen como los publica el tarifario.
-        nombre: 'Speedboat Adventure',
-        descripcion: 'With a stop at Mano Juan and Playa Toro',
+        // [2026-10-14] -> «Saona Island Mano Juan». Ver `descripcionLarga`.
+        nombre: 'Saona Island Mano Juan',
+        descripcion: 'Speedboat to Mano Juan, Playa Toro & the Natural Pool',
         capacidad: 'Up to 10 guests (+US$ 140 per person from 11 up to 25)',
         tabla: [
           // [tarifa-v2] Corregido 2026-07-27: empezaba en `desde: 6` → 1-5
@@ -1548,9 +1693,22 @@ export const FICHAS: Record<string, FichaTour> = traducible({
           { desde: 10, hasta: 10, precio: 1450, tipo: 'grupo' },
           { desde: 11, hasta: 25, precio: 140, tipo: 'persona' },
         ],
+        // [2026-10-14] Del folleto «Saona Island 2026», pág. 2 (Saona &
+        // Fishing Town). El folleto da las paradas y el horario del barco
+        // (9:00 AM – 5:00 PM), no la hora de cada parada: no se inventan.
+        itinerario: [
+          { hora: '', titulo: 'Hotel Pickup', texto: 'Air-conditioned transportation to Bayahibe (about 1 hour 30 minutes). Your exact time is confirmed after booking.' },
+          { hora: '9:00 AM', titulo: 'Departure from Bayahibe', texto: 'By speedboat toward Saona Island.' },
+          { hora: '', titulo: 'Mano Juan fishing village', texto: 'A small fishing village of about 300 inhabitants on Saona Island.' },
+          { hora: '', titulo: 'Playa Toro (Canto de la Playa)', texto: 'The second stop: a beautiful beach equipped for your comfort.' },
+          { hora: '', titulo: 'Beach lunch', texto: 'Buffet with pasta salad, lobster spaghetti, chicken, pork chops and fruit. Optional lobster at checkout.' },
+          { hora: '', titulo: 'Natural Pool', texto: 'The third stop, where you can discover the giant starfish.' },
+          { hora: '5:00 PM', titulo: 'Back at Bayahibe', texto: 'Then the transfer back to your hotel.' },
+        ],
       },
       {
         id: 'catamaran',
+        soloConsulta: true,
         nombre: 'Catamaran',
         descripcion: 'The classic Caribbean sailing experience',
         capacidad: 'Up to 70 guests',
@@ -1563,6 +1721,18 @@ export const FICHAS: Record<string, FichaTour> = traducible({
             extra: 'Optional meal: + US$ 45 per person',
           },
           { desde: 31, hasta: 70, precio: 105, tipo: 'persona' },
+        ],
+        // [2026-10-14] Literal del folleto «Saona Island 2026», pág. 5
+        // (Catamaran Option). Primero la isla, la piscina a la vuelta.
+        itinerario: [
+          { hora: '8:00 AM', titulo: 'Hotel Pickup', texto: 'Air-conditioned transportation to Bayahibe (about 1 hour 30 minutes, depending on your hotel).' },
+          { hora: '9:15 AM', titulo: 'Arrival at Bayahibe', texto: 'Check in at the pier.' },
+          { hora: '9:30 AM', titulo: 'Catamaran to Saona Island', texto: 'About 2–2.5 hours of navigation with music and refreshments on board.' },
+          { hora: '11:45 AM', titulo: 'Saona Island · Catuano', texto: 'A 3-hour stay for the buffet lunch, relaxing and swimming.' },
+          { hora: '3:00 PM', titulo: 'Departure from Saona', texto: '' },
+          { hora: '3:45 PM', titulo: 'Natural Pool at Las Palmillas', texto: 'Stop to see the giant starfish.' },
+          { hora: '5:00 PM', titulo: 'Arrival at Bayahibe', texto: '' },
+          { hora: '6:30 PM', titulo: 'Back at your hotel', texto: 'Depending on your hotel.' },
         ],
       },
     ],
@@ -1582,7 +1752,8 @@ export const FICHAS: Record<string, FichaTour> = traducible({
       // no es verdad —se puede añadir aquí mismo—, así que cambia.
       addOn: {
         nombre: 'Premium lobster',
-        precio: 30,
+        // [2026-11-19, Sr. Fernando, Gerencia: «Saona: subir precio a 40$»] 30 -> 40.
+        precio: 40,
         // [2026-09-12, Rossanna: «para las excursiones de Saona poner MENU:
         // BEACH BUFFET y quitar boat»] En Saona se come en la playa, no a
         // bordo: «on board» describia el tour equivocado.
@@ -1641,7 +1812,7 @@ export const FICHAS: Record<string, FichaTour> = traducible({
         hora: '~2:00 PM',
         titulo: 'Beach time',
         texto:
-          'Relax under the palm trees, in hammocks and Balinese beds. The Speedboat Adventure adds Mano Juan and Playa Toro.',
+          'Relax under the palm trees, in hammocks and Balinese beds. Saona Island Mano Juan adds the fishing village of Mano Juan and Playa Toro.',
       },
       {
         hora: '4:00 PM',
@@ -1662,7 +1833,7 @@ export const FICHAS: Record<string, FichaTour> = traducible({
     // [v3 2026-08-07, pedido de Samuel] SIN «professional photographer (on
     // request, extra cost)», igual que en snorkel-lovers.
     noIncluido:
-      'Not included: transportation from Casa de Campo (surcharge). Optional add-on at checkout: premium lobster (US$ 30/person).',
+      'Not included: transportation from Casa de Campo (surcharge). Optional add-on at checkout: premium lobster (US$ 40/person).',
     queLlevar: [
       'Swimsuit',
       'Towel',
@@ -1675,10 +1846,11 @@ export const FICHAS: Record<string, FichaTour> = traducible({
       { p: 'How long is the full day?', r: '8 hours: departure at 9:00 AM, back at your hotel around 5:00 PM.' },
       {
         p: 'What is the difference between the three options?',
-        r: 'The Private Speedboat is the fastest and most exclusive (up to 9 guests). The Speedboat Adventure adds stops at Mano Juan and Playa Toro. The Catamaran is the classic option for large groups (up to 70 guests).',
+        r: 'Saona Island Catuano goes by speedboat to Catuano beach and the Las Palmillas Natural Pool. Saona Island Mano Juan goes by speedboat to the fishing village of Mano Juan, Playa Toro and the Natural Pool. The Catamaran does the Catuano route at a relaxed pace and is the option for large groups (up to 70 guests).',
       },
-      { p: 'Can I add premium lobster?', r: 'Yes, at checkout: US$ 30 per person.' },
-      { p: 'What if it rains?', r: 'Full refund or a date change, at no cost.' },
+      { p: 'Can I add premium lobster?', r: 'Yes, at checkout: US$ 40 per person.' },
+      // [2026-10-30] Cláusula 3 de HAA-LEG-002 (Marketing): se intenta reprogramar y, si no se puede, reembolso total. Antes daba a elegir.
+      { p: 'What if it rains?', r: 'If the tour is canceled due to weather or sea conditions, we will try to reschedule it. If that is not possible, we will refund the full price of the tour.' },
       {
         p: 'Is there a minimum age for children?',
         r: 'No minimum age. We carry life jackets in every size on both the speedboat and the catamaran.',
@@ -1698,7 +1870,8 @@ export const FICHAS: Record<string, FichaTour> = traducible({
         descripcion:
           'Lobster for every person on board, on top of the buffet. Added when you book.',
         base: 'persona',
-        precio: 30,
+        // [2026-11-19, Sr. Fernando, Gerencia: «Saona: subir precio a 40$»] 30 -> 40.
+        precio: 40,
         nota: 'From March to June lobster may be unavailable; if so it is replaced with jumbo shrimp.',
       },
       // ⚡ [2026-09-01, Samuel] Aquí estaba el álbum de fotos, retirado de las 4

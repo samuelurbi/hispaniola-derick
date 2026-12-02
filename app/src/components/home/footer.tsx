@@ -30,6 +30,15 @@ const ICONO_RED: Record<string, (p: { className?: string }) => React.ReactElemen
   youtube: IconoYouTube,
 }
 
+// [2026-10-30, Blanka: «también los iconos que sean en colores»] Cada red en
+// su color de marca, con el glifo en blanco encima.
+const COLOR_RED: Record<string, string> = {
+  instagram: 'bg-[linear-gradient(45deg,#f9ce34_0%,#ee2a7b_50%,#6228d7_100%)]',
+  facebook: 'bg-[#1877f2]',
+  tiktok: 'bg-black ring-1 ring-white/25',
+  youtube: 'bg-[#ff0000]',
+}
+
 // Footer «océano» (2026-07-17, pedido de Samuel) — reemplaza el corte duro
 // blanco→navy: misma TÉCNICA de espuma que IncluyeCrucero (ver
 // .footer-espuma en componentes.css) pero ESTÁTICA — img en vez de video,
@@ -92,7 +101,7 @@ export function Footer({ cta = t('Ready for an unforgettable day?') }: { cta?: s
             hizo. Por eso va perfilado y no en coral — mismo alto y mismo
             radio, pero sin competir con el principal. */}
         <div className="flex flex-wrap items-center justify-center gap-3">
-          <Boton to="/#tours">{t('See availability')}</Boton>
+          <Boton to="/tours-and-events">{t('See availability')}</Boton>
           <Link
             to="/account"
             className="inline-flex items-center justify-center gap-2 rounded-btn border border-white/40 px-5 py-3 text-sm font-semibold text-white transition hover:border-white hover:bg-white/10"
@@ -121,7 +130,7 @@ export function Footer({ cta = t('Ready for an unforgettable day?') }: { cta?: s
             <br />
             {t('Eco-friendly · Zero plastic · Since 2010.')}
           </p>
-          <p className="mt-3 text-xs text-white/50">{t('★ 4.9 · 1,782 reviews · #1 on TripAdvisor for 7 years')}</p>
+          <p className="mt-3 text-xs text-white/50">{t('★ 4.9 · 5,720 reviews · #1 on TripAdvisor for 7 years')}</p>
         </div>
 
         <div>
@@ -172,6 +181,11 @@ export function Footer({ cta = t('Ready for an unforgettable day?') }: { cta?: s
             <li>
               <Link to="/fleet" className="hover:text-white">
                 {t('Fleet')}
+              </Link>
+            </li>
+            <li>
+              <Link to="/food-and-bar" className="hover:text-white">
+                {t('Food & Bar')}
               </Link>
             </li>
             <li>
@@ -238,9 +252,8 @@ export function Footer({ cta = t('Ready for an unforgettable day?') }: { cta?: s
           <h5 className="text-sm font-semibold uppercase tracking-wide text-white/50">{t('Bookings & help')}</h5>
           <ul className="mt-3 flex flex-col gap-2 text-sm text-white/80">
             <li>
-              {/* [2026-10-02, Samuel] Antes `/#tours`, que devolvía a la home
-                  y bajaba al escaparate. Ahora al catálogo, /tours, que es
-                  donde se elige de verdad. */}
+              {/* El enlace «Book now» del pie va al catálogo de tours. El que
+                  abre la página combinada es «See availability», arriba. */}
               <Link to="/tours" className="hover:text-white">
                 {t('Book now')}
               </Link>
@@ -316,24 +329,29 @@ export function Footer({ cta = t('Ready for an unforgettable day?') }: { cta?: s
           <p className="text-sm font-semibold text-white">{t('How guests rate us')}</p>
           <p className="mt-1 text-sm text-white/70">
             <span className="font-semibold text-white">★ {RESENAS_AGREGADO.rating}</span> ·{' '}
-            {numero(RESENAS_AGREGADO.total)} {t('reviews · #1 on TripAdvisor for 7 years')}
+            {/* [2026-11-19] useGrouping 'always': en español el separador de
+                miles solo sale desde 5 cifras y aquí se leía «5720 reseñas»
+                (antes «1782») mientras el resto del sitio dice «5.720». Igual
+                que en data/por-que-reservar.ts. */}
+            {numero(RESENAS_AGREGADO.total, { useGrouping: 'always' })} {t('reviews · #1 on TripAdvisor for 7 years')}
           </p>
-          <ul className="mt-3 flex flex-wrap items-center gap-2">
+          {/* [2026-10-30, Fernando via Blanka: «en horizontal y más grandes»]
+              48 px (antes 36) y siempre en una fila, sin saltar de línea. */}
+          <ul className="mt-4 flex flex-nowrap items-center gap-3">
             {REDES.map((red) => {
               const Icono = ICONO_RED[red.id]
-              const clases =
-                'grid size-9 place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20'
+              const clases = `grid size-12 place-items-center rounded-full text-white shadow-md transition-transform hover:scale-110 ${COLOR_RED[red.id] ?? 'bg-white/10'}`
               // Sin URL real no se inventa un destino: EnlacePrototipo deja
               // claro (title) que el enlace está pendiente del cliente.
               return (
                 <li key={red.id}>
                   {red.url ? (
                     <a href={red.url} target="_blank" rel="noopener" aria-label={red.nombre} className={clases}>
-                      <Icono className="size-4" aria-hidden="true" />
+                      <Icono className="size-6" aria-hidden="true" />
                     </a>
                   ) : (
                     <EnlacePrototipo aria-label={red.nombre} className={clases}>
-                      <Icono className="size-4" aria-hidden="true" />
+                      <Icono className="size-6" aria-hidden="true" />
                     </EnlacePrototipo>
                   )}
                 </li>
@@ -362,7 +380,8 @@ export function Footer({ cta = t('Ready for an unforgettable day?') }: { cta?: s
               se conserva — es el ÚNICO medio de pago que el proyecto tiene
               confirmado. */}
           <p className="mt-3 text-xs text-white/50">
-            {t('Confirm with 25% online. The rest on the day of the tour. Cash on board works too.')}
+            {/* [2026-10-30] PDF HAA-LEG-002 §6. */}
+            {t('Confirm with 25% online. The rest before the tour starts. Cash on board works too.')}
           </p>
         </div>
 
@@ -400,7 +419,8 @@ export function Footer({ cta = t('Ready for an unforgettable day?') }: { cta?: s
         <ul className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <li>
             <Link to="/legal/cancellation-policy" className="hover:text-white/70">
-              {t('Cancellation policy')}
+              {/* [2026-10-30] Nombre del documento oficial HAA-LEG-002. */}
+              {t('Cancellation and refund policy')}
             </Link>
           </li>
           <li>

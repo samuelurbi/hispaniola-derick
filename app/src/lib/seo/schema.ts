@@ -36,13 +36,13 @@ export function schemaOrganizacion() {
       latitude: 18.66974,
       longitude: -68.401262,
     },
-    // Mismo 4.9 / 1.782 reseñas que se muestra en las 4 fichas de tour y en
+    // Mismo 4.9 / 5.720 reseñas que se muestra en las 4 fichas de tour y en
     // la cinta de confianza de la home (data/home.ts TOURS + STATS) — no es
     // un número aparte inventado para el schema.
     aggregateRating: {
       '@type': 'AggregateRating',
       ratingValue: '4.9',
-      reviewCount: '1782',
+      reviewCount: '5720',
     },
   }
 }
@@ -166,6 +166,28 @@ export function schemaFaq(items: PreguntaTour[] | { p: string; r: string }[]) {
         '@type': 'Answer',
         text: item.r,
       },
+    })),
+  }
+}
+
+/** ItemList — la página índice /tours-and-events (2026-10-02, pedido de
+ *  marketing por SEO). Le dice a Google que esa URL es un CATÁLOGO y cuáles
+ *  son sus fichas, en el orden en que se pintan; es lo que habilita el
+ *  carrusel de resultados para listados. Cada elemento es solo nombre + URL:
+ *  el detalle (precio, rating) ya lo declara la propia ficha con
+ *  `schemaTour`, y repetirlo aquí sería mantenerlo en dos sitios. */
+export function schemaListado(nombre: string, items: { nombre: string; ruta: string }[]) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    name: nombre,
+    inLanguage: idiomaUI(),
+    numberOfItems: items.length,
+    itemListElement: items.map((item, i) => ({
+      '@type': 'ListItem',
+      position: i + 1,
+      name: item.nombre,
+      url: `${SITIO()}${item.ruta}`,
     })),
   }
 }

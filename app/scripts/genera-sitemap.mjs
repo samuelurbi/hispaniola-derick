@@ -31,7 +31,10 @@ async function datos(fichero, nombres) {
   await build({
     input: join(SRC, 'data', fichero),
     resolve: { alias: { '@': SRC } },
-    output: { file: `/tmp/sitemap-${fichero}.mjs`, format: 'esm' },
+    // [2026-12-01] `codeSplitting: false`: los datos importan lib/i18n, que
+    // desde la auditoría de rendimiento pide el diccionario español con un
+    // import() dinámico; aquí se quiere UN solo fichero que importar desde Node.
+    output: { file: `/tmp/sitemap-${fichero}.mjs`, format: 'esm', codeSplitting: false },
     logLevel: 'silent',
   })
   const mod = await import(`/tmp/sitemap-${fichero}.mjs?t=${Date.now()}`)
@@ -55,11 +58,16 @@ const FIJAS = [
   ['/tours', 0.9, 'weekly'],
   // Y el de eventos, por lo mismo (prioridad 0.8, la de sus landings).
   ['/events', 0.8, 'weekly'],
+  // [2026-10-02, pedido de marketing] Tours y eventos en una sola pagina.
+  // 0.9, como /tours: es la pagina de destino de campañas y la que recoge
+  // la busqueda general («tours and events punta cana»).
+  ['/tours-and-events', 0.9, 'weekly'],
   ['/competitive-advantage', 0.8, 'monthly'],
   ['/foundation', 0.6, 'monthly'],
   ['/crew', 0.6, 'monthly'],
   ['/facilities', 0.6, 'monthly'],
   ['/fleet', 0.7, 'monthly'],
+  ['/food-and-bar', 0.7, 'monthly'],
   ['/faq', 0.6, 'monthly'],
   ['/guides', 0.7, 'weekly'],
   ['/blog', 0.7, 'weekly'],
@@ -67,6 +75,7 @@ const FIJAS = [
   ['/travel-agents', 0.5, 'monthly'],
   ['/careers', 0.4, 'monthly'],
   ['/marine-park', 0.6, 'monthly'],
+  ['/underwater-museum', 0.7, 'monthly'],
 ]
 
 const [TOURS] = await datos('home.ts', ['TOURS'])
@@ -74,11 +83,38 @@ const [TOURS] = await datos('home.ts', ['TOURS'])
 // se necesita aqui y ademas respeta el orden con que se publican.
 const [EVENTOS] = await datos('eventos.ts', ['EVENTOS_ORDEN'])
 const [ARTICULOS] = await datos('blog.ts', ['ARTICULOS'])
+// [2026-11-24] Las dos landings de Fiesta on Deck (/events/fiesta-on-deck-*).
+const [SLUGS_FOD, FIESTAS_ON_DECK] = await datos('fiesta-on-deck.ts', ['SLUGS_FOD', 'FIESTAS_ON_DECK'])
+// [2026-11-27, Guía SEO de fotografías] Sitemap de IMÁGENES: cada ficha y cada
+// evento declaran sus fotos (<image:image>), para que Google las asocie a su
+// página aunque la galería se pinte con JS. Solo `image:loc`: Google retiró en
+// 2022 los campos caption/title del sitemap; el texto vive en el alt del <img>.
+const [FICHAS] = await datos('tours.ts', ['FICHAS'])
+const fotosDe = {}
+const anota = (ruta, nombres) => {
+  const lista = (fotosDe[ruta] ??= [])
+  for (const n of nombres) if (n && !lista.includes(n)) lista.push(n)
+}
+for (const t of TOURS) {
+  const ficha = FICHAS[t.slug]
+  anota(`/tours/${t.slug}`, [t.foto, ...(ficha?.galeriaCompleta ?? [])])
+}
+for (const e of EVENTOS) {
+  anota(`/events/${e.slug}`, [e.foto, ...(e.galeria ?? []), ...(e.fotosMenu ?? []), ...(e.formatos ?? []).map((f) => f.foto)])
+}
+for (const slug of SLUGS_FOD) {
+  const f = FIESTAS_ON_DECK[slug]
+  anota(
+    `/events/${slug}`,
+    [f.sonido.foto.foto, f.comida.foto.foto, ...f.galeria.fotos.map((x) => x.foto)].map((n) => `fiesta-on-deck/${n}`),
+  )
+}
 
 const urls = [
   ...FIJAS.map(([ruta, prioridad, frecuencia]) => ({ ruta, prioridad, frecuencia })),
   ...TOURS.map((t) => ({ ruta: `/tours/${t.slug}`, prioridad: 0.9, frecuencia: 'weekly' })),
   ...EVENTOS.map((e) => ({ ruta: `/events/${e.slug}`, prioridad: 0.8, frecuencia: 'monthly' })),
+  ...SLUGS_FOD.map((slug) => ({ ruta: `/events/${slug}`, prioridad: 0.8, frecuencia: 'monthly' })),
   ...ARTICULOS.map((a) => ({ ruta: `/blog/${a.slug}`, prioridad: 0.6, frecuencia: 'monthly' })),
 ]
 
@@ -99,7 +135,9 @@ const cuerpo = urls
     <loc>${DOMINIO}${u.ruta}</loc>
     <lastmod>${hoy}</lastmod>
     <changefreq>${u.frecuencia}</changefreq>
-    <priority>${u.prioridad.toFixed(1)}</priority>
+    <priority>${u.prioridad.toFixed(1)}</priority>${(fotosDe[u.ruta] ?? [])
+      .map((n) => `\n    <image:image><image:loc>${DOMINIO}/fotos/${n}.webp</image:loc></image:image>`)
+      .join('')}
   </url>`,
   )
   .join('\n')
@@ -110,7 +148,7 @@ const xml = `<?xml version="1.0" encoding="UTF-8"?>
   Se rehace en cada \`npm run build\` desde las rutas y los datos reales.
   Lo que NO entra y por que, en la cabecera de ese script.
 -->
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
 ${cuerpo}
 </urlset>
 `
@@ -125,5 +163,5 @@ try {
 
 console.log(
   `sitemap.xml: ${urls.length} URLs ` +
-    `(${FIJAS.length} fijas + ${TOURS.length} tours + ${EVENTOS.length} eventos + ${ARTICULOS.length} articulos)`,
+    `(${FIJAS.length} fijas + ${TOURS.length} tours + ${EVENTOS.length} eventos + ${SLUGS_FOD.length} fiesta on deck + ${ARTICULOS.length} articulos)`,
 )
